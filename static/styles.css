@@ -1,0 +1,801 @@
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #111316;
+  font-family: "DejaVu Sans", "Liberation Sans", "Montserrat", sans-serif;
+  color: #1a1d22;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+input[type="text"],
+input[type="number"] {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+/* OUTER HARDWARE CHASSIS — REAL BRUSHED-ALUMINUM STUDIO FACEPLATE */
+.chassis {
+  display: flex;
+  width: 100vw;
+  height: 100vh;
+  background: url("/static/chassis-plate.png") center / 100% 100% no-repeat;
+  padding: 0 2.15%;
+}
+
+.faceplate {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  background: transparent;
+  overflow: hidden;
+}
+
+/* TOP HEADER BAR ALIGNED TO REAL PLATE HEADER (15.6% HEIGHT) */
+.header {
+  height: 15.6%;
+  min-height: 82px;
+  max-height: 112px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  padding: 0 0.8%;
+  position: relative;
+}
+
+/* ENGRAVED BRAND MARK ON LEFT ALUMINUM SHOULDER (0..17.2%) */
+.brand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 17.2%;
+  flex-shrink: 0;
+  filter: drop-shadow(0 1px 0 rgba(255, 255, 255, 0.58));
+}
+
+.brand-main {
+  font-size: 13.5px;
+  font-weight: 900;
+  letter-spacing: 2.6px;
+  color: #1b2026;
+  line-height: 1.1;
+}
+
+.brand-sub {
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 3.1px;
+  color: #363d46;
+  margin-top: 3px;
+}
+
+/* CENTER OLED DISPLAY INSIDE PLATE'S BEVELED BLACK CUTOUT */
+.oled-bezel {
+  flex: 1;
+  height: 74%;
+  margin: 0 1.4%;
+  display: flex;
+}
+
+.oled {
+  width: 100%;
+  height: 100%;
+  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 14px;
+  gap: 14px;
+  overflow: hidden;
+}
+
+.oled-left {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 5px;
+}
+
+.oled-title {
+  font-family: "DejaVu Sans Mono", "Liberation Mono", monospace;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.9px;
+  color: #4fd4ff;
+  text-shadow: 0 0 8px rgba(79, 212, 255, 0.65);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.oled-title.active {
+  color: #4dff6e;
+  text-shadow: 0 0 8px rgba(77, 255, 110, 0.72);
+}
+
+.oled-title.error {
+  color: #ff6b6b;
+  text-shadow: 0 0 8px rgba(255, 107, 107, 0.72);
+}
+
+.oled-sub {
+  font-family: "DejaVu Sans Mono", "Liberation Mono", monospace;
+  font-size: 9.5px;
+  color: #8c9aab;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.oled-meter-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.oled-meter {
+  flex: 1;
+  height: 9px;
+  border-radius: 2px;
+  background: #0a0e13;
+  border: 1px solid #26303c;
+  overflow: hidden;
+  position: relative;
+}
+
+.oled-meter-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #1f8cff 0%, #4fd4ff 62%, #4dff6e 100%);
+  box-shadow: 0 0 8px rgba(79, 212, 255, 0.65);
+  transition: width 0.16s linear;
+}
+
+.oled-meter-ticks {
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(
+    90deg,
+    transparent 0px,
+    transparent 10px,
+    rgba(0, 0, 0, 0.58) 10px,
+    rgba(0, 0, 0, 0.58) 11px
+  );
+  pointer-events: none;
+}
+
+.oled-pct {
+  font-family: "DejaVu Sans Mono", "Liberation Mono", monospace;
+  font-size: 10px;
+  font-weight: 700;
+  width: 38px;
+  text-align: right;
+  color: #6a7888;
+}
+
+.oled-pct.lit {
+  color: #4dff6e;
+  text-shadow: 0 0 6px rgba(77, 255, 110, 0.65);
+}
+
+.oled-status {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  flex-shrink: 0;
+  padding-left: 12px;
+  min-width: 146px;
+  border-left: 1px solid rgba(255, 255, 255, 0.11);
+  font-family: "DejaVu Sans Mono", "Liberation Mono", monospace;
+}
+
+.oled-pill {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+}
+
+.oled-lbl {
+  color: #96a4b3;
+  width: 30px;
+  font-size: 9.5px;
+}
+
+.oled-green { color: #4dff6e; text-shadow: 0 0 7px rgba(77, 255, 110, 0.65); }
+.oled-amber { color: #ffae33; text-shadow: 0 0 7px rgba(255, 174, 51, 0.65); }
+.oled-cyan  { color: #4fd4ff; text-shadow: 0 0 7px rgba(79, 212, 255, 0.65); }
+
+/* RIGHT ALUMINUM SHOULDER (82.8%..100%) */
+.header-right {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  flex-shrink: 0;
+  width: 17.2%;
+}
+
+.sync-note {
+  font-size: 9px;
+  font-weight: 700;
+  color: #242930;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.5);
+  font-family: "DejaVu Sans Mono", monospace;
+  letter-spacing: 0.3px;
+}
+
+/* TACTILE 3D HARDWARE BUTTONS */
+.hw-btn {
+  height: 26px;
+  min-width: 34px;
+  padding: 0 10px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.55px;
+  color: #dce2ea;
+  background: linear-gradient(180deg, #5d646e 0%, #3c424a 52%, #282c31 100%);
+  border: 1px solid #171a1e;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 1px 2px rgba(0, 0, 0, 0.52);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  transition: filter 0.1s, transform 0.08s;
+  white-space: nowrap;
+}
+
+.hw-btn:hover:not(:disabled) {
+  filter: brightness(1.14);
+}
+
+.hw-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.hw-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  filter: none;
+}
+
+.hw-btn.sm {
+  height: 24px;
+  padding: 0 8px;
+  font-size: 9.5px;
+}
+
+.hw-btn.lg {
+  height: 34px;
+  padding: 0 16px;
+  font-size: 11px;
+  letter-spacing: 1px;
+}
+
+.hw-btn.on-blue {
+  color: #ffffff;
+  background: linear-gradient(180deg, #4b8eff 0%, #205ce0 52%, #143fa8 100%);
+  border-color: #82b5ff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 0 9px rgba(45, 125, 255, 0.72);
+}
+
+.hw-btn.on-amber {
+  color: #fff7e2;
+  background: linear-gradient(180deg, #cf8a29 0%, #975d15 55%, #75450b 100%);
+  border-color: #ffd06e;
+  box-shadow: inset 0 1px 0 rgba(255, 235, 175, 0.48), 0 0 8px rgba(255, 176, 54, 0.72);
+}
+
+.hw-btn.on-green {
+  color: #ecfff0;
+  background: linear-gradient(180deg, #2fb858 0%, #1c853b 55%, #126129 100%);
+  border-color: #79ff9e;
+  box-shadow: inset 0 1px 0 rgba(215, 255, 225, 0.45), 0 0 9px rgba(47, 198, 92, 0.72);
+}
+
+.hw-btn.on-red {
+  color: #ffecec;
+  background: linear-gradient(180deg, #de4d4d 0%, #ab2626 55%, #7e1515 100%);
+  border-color: #ff9494;
+  box-shadow: inset 0 1px 0 rgba(255, 220, 220, 0.4), 0 0 8px rgba(230, 65, 65, 0.7);
+}
+
+/* MAIN 3-COLUMN CONSOLE DECK */
+.main {
+  flex: 1;
+  min-height: 0;
+  padding: 10px 16px 14px 16px;
+  display: grid;
+  grid-template-columns: 1.15fr 1.05fr 0.78fr;
+  gap: 16px;
+}
+
+.col {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.bank {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+}
+
+.bank.grow-1 {
+  flex: 1;
+  min-height: 0;
+}
+
+/* ENGRAVED SECTION HEADERS */
+.bank-hdr {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 2px 3px 2px;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.30);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.44);
+  flex-shrink: 0;
+}
+
+.bank-title {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  color: #191d23;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.52);
+}
+
+.bank-sub {
+  font-size: 9px;
+  font-weight: 700;
+  color: #293340;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.42);
+  font-family: "DejaVu Sans Mono", monospace;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 55%;
+}
+
+/* RECESSED DARK LCD SURFACES */
+.lcd {
+  background: linear-gradient(180deg, #090b0f 0%, #141920 100%);
+  border: 1px solid #393f47;
+  box-shadow: inset 0 1px 5px rgba(0, 0, 0, 0.95), 0 1px 0 rgba(255, 255, 255, 0.42);
+  border-radius: 4px;
+  color: #e2e9f2;
+  font-family: "DejaVu Sans Mono", "Liberation Mono", monospace;
+  font-size: 10.5px;
+}
+
+.hw-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.compact-row {
+  margin-top: 2px;
+}
+
+.lcd-input,
+.lcd-select,
+.lcd-num {
+  background: linear-gradient(180deg, #090b0f 0%, #151a22 100%);
+  border: 1px solid #393f47;
+  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.9), 0 1px 0 rgba(255, 255, 255, 0.38);
+  border-radius: 4px;
+  color: #e4ebf5;
+  font-family: "DejaVu Sans Mono", "Liberation Mono", monospace;
+  font-size: 10.5px;
+  height: 25px;
+  padding: 0 8px;
+  outline: none;
+  min-width: 0;
+}
+
+.lcd-input {
+  flex: 1;
+}
+
+.lcd-select {
+  flex: 1;
+  cursor: pointer;
+  font-size: 9.5px;
+  font-weight: 700;
+  color: #4fd4ff;
+}
+
+.lcd-select option {
+  background: #141920;
+  color: #e4ebf5;
+}
+
+.lcd-num {
+  width: 54px;
+  text-align: center;
+  font-weight: 700;
+  color: #4dff6e;
+  height: 22px;
+}
+
+.lcd-input:focus,
+.lcd-select:focus,
+.lcd-num:focus {
+  border-color: #4fd4ff;
+  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.9), 0 0 6px rgba(79, 212, 255, 0.45);
+}
+
+/* MEDIA LIST LCD + DRAG-DROP */
+.media-lcd {
+  height: 92px;
+  padding: 5px;
+  overflow-y: auto;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.media-lcd.drag-over {
+  border-color: #4dff6e;
+  box-shadow: inset 0 0 14px rgba(77, 255, 110, 0.28), 0 0 8px rgba(77, 255, 110, 0.45);
+}
+
+.lcd-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.lcd-empty {
+  color: #607082;
+  font-size: 9.5px;
+  text-align: center;
+  padding: 24px 8px;
+  letter-spacing: 0.4px;
+}
+
+.file-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 3px 6px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.file-row:hover {
+  background: rgba(79, 212, 255, 0.10);
+  border-color: rgba(79, 212, 255, 0.25);
+}
+
+.chip-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10px;
+  color: #dbe4ef;
+}
+
+.chip-action {
+  background: rgba(79, 212, 255, 0.16);
+  border: 1px solid rgba(79, 212, 255, 0.45);
+  color: #4fd4ff;
+  font-family: "DejaVu Sans Mono", monospace;
+  font-size: 9px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.chip-action:hover {
+  background: rgba(79, 212, 255, 0.30);
+}
+
+.chip-remove {
+  background: none;
+  border: none;
+  color: #7b8a9b;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 3px;
+}
+
+.chip-remove:hover {
+  color: #ff6b6b;
+}
+
+/* PARAMETER BOXES & HARDWARE FADERS */
+.controls-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px 10px;
+}
+
+.controls-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px 8px;
+}
+
+.param-box {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.param-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.param-lbl {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.7px;
+  color: #1f252c;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.48);
+}
+
+.lcd-badge {
+  background: #0c1016;
+  border: 1px solid #353c45;
+  color: #4fd4ff;
+  font-family: "DejaVu Sans Mono", monospace;
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 3px;
+  text-shadow: 0 0 5px rgba(79, 212, 255, 0.5);
+}
+
+/* PRECISION STUDIO FADER */
+.hw-fader {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(180deg, #10141a 0%, #242b35 100%);
+  border: 1px solid #0b0e12;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.95), 0 1px 0 rgba(255, 255, 255, 0.42);
+  outline: none;
+  cursor: pointer;
+}
+
+.hw-fader::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 16px;
+  border-radius: 3px;
+  background: linear-gradient(180deg, #e5eaf0 0%, #9fa7b2 50%, #68707b 100%);
+  border: 1px solid #1b2026;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8), 0 1px 3px rgba(0, 0, 0, 0.65);
+  cursor: pointer;
+}
+
+/* OSCILLOSCOPE LCD */
+.scope-lcd {
+  flex: 1;
+  min-height: 76px;
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 5px;
+}
+
+.waveform-box {
+  flex: 1;
+  min-height: 46px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.scope-idle {
+  font-size: 9.5px;
+  color: #5c6d80;
+  letter-spacing: 0.4px;
+}
+
+.slices-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.slice-pill {
+  font-size: 9px;
+  padding: 2px 6px;
+  border-radius: 3px;
+  background: rgba(77, 255, 110, 0.14);
+  border: 1px solid rgba(77, 255, 110, 0.45);
+  color: #4dff6e;
+  text-shadow: 0 0 5px rgba(77, 255, 110, 0.45);
+}
+
+/* BATCH RENDER QUEUE LCD */
+.queue-lcd {
+  flex: 1;
+  min-height: 110px;
+  padding: 6px;
+  overflow-y: auto;
+}
+
+.task-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.task-item {
+  padding: 5px 7px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.task-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+
+.task-name {
+  font-size: 10px;
+  font-weight: 700;
+  color: #e4ecf5;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.task-meta {
+  font-size: 9px;
+  color: #8495a8;
+  margin-top: 2px;
+}
+
+.status-dot {
+  font-size: 9px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 3px;
+  text-transform: uppercase;
+}
+
+.status-queued    { background: rgba(148, 160, 184, 0.15); color: #94a3b8; }
+.status-rendering { background: rgba(79, 212, 255, 0.18);  color: #4fd4ff; text-shadow: 0 0 5px rgba(79, 212, 255, 0.5); }
+.status-done      { background: rgba(77, 255, 110, 0.18);  color: #4dff6e; text-shadow: 0 0 5px rgba(77, 255, 110, 0.5); }
+.status-error     { background: rgba(255, 107, 107, 0.18); color: #ff6b6b; }
+.status-cancelled { background: rgba(255, 174, 51, 0.18);  color: #ffae33; }
+
+/* RIGHT COLUMN: RECESSED 9:16 VERTICAL STUDIO MONITOR */
+.monitor-bezel {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(180deg, #0b0e12 0%, #171c23 100%);
+  border: 1px solid #393f47;
+  box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.95), 0 1px 0 rgba(255, 255, 255, 0.44);
+  border-radius: 6px;
+  padding: 10px;
+}
+
+.phone-frame {
+  position: relative;
+  height: 100%;
+  max-height: 100%;
+  aspect-ratio: 9 / 16;
+  max-width: 100%;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #06080b;
+  border: 2px solid #2b3340;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.75);
+}
+
+.phone-frame img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.preview-loader {
+  position: absolute;
+  inset: 0;
+  background: rgba(8, 11, 16, 0.62);
+  display: grid;
+  place-items: center;
+  font-family: "DejaVu Sans Mono", monospace;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  color: #4fd4ff;
+  text-shadow: 0 0 8px rgba(79, 212, 255, 0.7);
+}
+
+.monitor-caption {
+  font-family: "DejaVu Sans Mono", monospace;
+  font-size: 9px;
+  font-weight: 700;
+  color: #242a32;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.45);
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* CUSTOM SCROLLBARS INSIDE DARK LCDS */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #0a0d11;
+}
+::-webkit-scrollbar-thumb {
+  background: #303946;
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #48566a;
+}
+
+.hidden {
+  display: none !important;
+}
+
+/* HARDWARE TOAST */
+.toast {
+  position: fixed;
+  bottom: 18px;
+  right: 26px;
+  background: linear-gradient(180deg, #161c24 0%, #0b0e13 100%);
+  border: 1px solid #4fd4ff;
+  color: #4fd4ff;
+  font-family: "DejaVu Sans Mono", monospace;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 8px 14px;
+  border-radius: 4px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65), 0 0 10px rgba(79, 212, 255, 0.35);
+  z-index: 100;
+}

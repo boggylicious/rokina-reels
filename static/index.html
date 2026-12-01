@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Rokina Reels &middot; Studio Console</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="chassis">
+    <div class="faceplate">
+      <!-- TOP HARDWARE HEADER ALIGNED TO CHASSIS PLATE (15.6% HEIGHT) -->
+      <header class="header">
+        <div class="brand">
+          <div class="brand-main">ROKINA REELS</div>
+          <div class="brand-sub">AUTO-GENERATOR</div>
+        </div>
+
+        <!-- RECESSED OLED DISPLAY INSIDE PLATE CUTOUT -->
+        <div class="oled-bezel">
+          <div class="oled">
+            <div class="oled-left">
+              <div id="oledTitle" class="oled-title">READY // 9:16 VERTICAL REELS ENGINE</div>
+              <div id="oledSub" class="oled-sub">LOAD BACKGROUND CLIPS &amp; AUDIO MIXES TO BEGIN BATCH GENERATION</div>
+              <div class="oled-meter-row">
+                <div class="oled-meter">
+                  <div id="jobProgressBar" class="oled-meter-fill"></div>
+                  <div class="oled-meter-ticks"></div>
+                </div>
+                <div id="jobPercent" class="oled-pct">0%</div>
+              </div>
+            </div>
+
+            <div class="oled-status">
+              <div class="oled-pill">
+                <span class="oled-lbl">VID</span>
+                <span id="oledVidCount" class="oled-cyan">0 CLIPS</span>
+              </div>
+              <div class="oled-pill">
+                <span class="oled-lbl">AUD</span>
+                <span id="oledAudCount" class="oled-amber">0 TRACKS</span>
+              </div>
+              <div class="oled-pill">
+                <span class="oled-lbl">OUT</span>
+                <span id="oledOutCount" class="oled-green">0 REELS</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- RIGHT ALUMINUM SHOULDER -->
+        <div class="header-right">
+          <button id="btnOpenOutput" class="hw-btn sm" title="Open output_reels folder">
+            OPEN OUTPUT
+          </button>
+          <div class="sync-note">1080&times;1920 &middot; 30FPS &middot; CRF18</div>
+        </div>
+      </header>
+
+      <!-- MAIN 3-COLUMN HARDWARE CONSOLE DECK -->
+      <main class="main">
+        <!-- COLUMN 1: INPUT MEDIA + SMART ASSEMBLY + DROP SCOPE -->
+        <section class="col col-left">
+          <!-- BANK 1: BACKGROUND VIDEO CLIPS -->
+          <div class="bank">
+            <div class="bank-hdr">
+              <span class="bank-title">01 &middot; VIDEO CLIPS (AUTO 9:16 CROP)</span>
+              <span id="videoCountBadge" class="bank-sub">0 CLIPS</span>
+            </div>
+            <div class="hw-row">
+              <input id="videoFolderInput" class="lcd-input" type="text" placeholder="Folder path or drop MP4 / MOV clips below..." />
+              <button id="btnBrowseVideo" class="hw-btn sm">BROWSE</button>
+              <button id="btnLoadVideo" class="hw-btn sm">SCAN</button>
+              <button id="btnUploadVideo" class="hw-btn sm on-blue">+ FILES</button>
+              <input id="videoFilePicker" type="file" multiple accept=".mp4,.mov,.mkv,.webm,.m4v" hidden />
+            </div>
+            <div id="videoDropzone" class="lcd media-lcd" data-kind="video">
+              <div id="videoFileList" class="lcd-list">
+                <div class="lcd-empty">DROP VIDEO CLIPS HERE OR CLICK BROWSE / + FILES</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- BANK 2: AUDIO MIXES / TRACKS -->
+          <div class="bank">
+            <div class="bank-hdr">
+              <span class="bank-title">02 &middot; AUDIO MIXES (RMS BEAT-DROP AI)</span>
+              <span id="audioCountBadge" class="bank-sub">0 TRACKS</span>
+            </div>
+            <div class="hw-row">
+              <input id="audioFolderInput" class="lcd-input" type="text" placeholder="Folder path or drop MP3 / WAV / MP4 mixes below..." />
+              <button id="btnBrowseAudio" class="hw-btn sm">BROWSE</button>
+              <button id="btnLoadAudio" class="hw-btn sm">SCAN</button>
+              <button id="btnUploadAudio" class="hw-btn sm on-amber">+ FILES</button>
+              <input id="audioFilePicker" type="file" multiple accept=".mp3,.wav,.mp4,.m4a,.flac,.ogg,.aac" hidden />
+            </div>
+            <div id="audioDropzone" class="lcd media-lcd" data-kind="audio">
+              <div id="audioFileList" class="lcd-list">
+                <div class="lcd-empty">DROP AUDIO MIXES HERE &middot; CLICK [DROPS] TO INSPECT ENERGY</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- BANK 3: SMART ASSEMBLY -->
+          <div class="bank">
+            <div class="bank-hdr">
+              <span class="bank-title">03 &middot; ASSEMBLY ENGINE</span>
+              <span class="bank-sub">FFMPEG H.264 + AAC 320K</span>
+            </div>
+
+            <div class="controls-grid-2">
+              <div class="param-box">
+                <div class="param-top">
+                  <span class="param-lbl">REELS / TRACK</span>
+                  <input id="clipsPerAudio" class="lcd-num" type="number" min="1" max="20" value="3" />
+                </div>
+              </div>
+
+              <div class="param-box">
+                <div class="param-top">
+                  <span class="param-lbl">DURATION</span>
+                  <span id="clipDurationVal" class="lcd-badge">20s</span>
+                </div>
+                <input id="clipDuration" class="hw-fader" type="range" min="15" max="30" step="1" value="20" />
+              </div>
+
+              <div class="param-box">
+                <div class="param-top">
+                  <span class="param-lbl">FADE-IN</span>
+                  <span id="fadeInVal" class="lcd-badge">1.2s</span>
+                </div>
+                <input id="fadeInSec" class="hw-fader" type="range" min="0" max="3" step="0.1" value="1.2" />
+              </div>
+
+              <div class="param-box">
+                <div class="param-top">
+                  <span class="param-lbl">FADE-OUT</span>
+                  <span id="fadeOutVal" class="lcd-badge">1.5s</span>
+                </div>
+                <input id="fadeOutSec" class="hw-fader" type="range" min="0" max="3" step="0.1" value="1.5" />
+              </div>
+            </div>
+
+            <div class="hw-row compact-row">
+              <select id="loopMode" class="lcd-select" title="Loop style for short clips">
+                <option value="crossfade" selected>LOOP: CROSSFADE</option>
+                <option value="pingpong">LOOP: PING-PONG</option>
+                <option value="loop">LOOP: DIRECT</option>
+              </select>
+              <select id="parallelWorkers" class="lcd-select" title="Render workers">
+                <option value="1">WORKERS: 1x SEQ</option>
+                <option value="2" selected>WORKERS: 2x PARALLEL</option>
+                <option value="3">WORKERS: 3x FAST</option>
+                <option value="4">WORKERS: 4x MAX</option>
+              </select>
+              <button id="btnZoomToggle" class="hw-btn sm on-blue" type="button" data-active="true">
+                ZOOM 1.04&times;
+              </button>
+              <input id="enableZoom" type="checkbox" checked hidden />
+            </div>
+          </div>
+
+          <!-- BANK 4: BEAT-DROP OSCILLOSCOPE -->
+          <div class="bank grow-1">
+            <div class="bank-hdr">
+              <span class="bank-title">BEAT-DROP ENERGY SCOPE</span>
+              <span id="analyzedTrackName" class="bank-sub">CLICK [DROPS] ON ANY TRACK</span>
+            </div>
+            <div class="lcd scope-lcd">
+              <div id="waveformContainer" class="waveform-box">
+                <div class="scope-idle">RMS ENERGY ANALYZER READY &middot; AUTO-DETECTS HIGHEST ENERGY DROPS</div>
+              </div>
+              <div id="detectedSlicesList" class="slices-bar"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- COLUMN 2: OVERLAY & TYPOGRAPHY + BATCH EXPORT -->
+        <section class="col col-mid">
+          <!-- BANK 5: MINIMALIST OVERLAY & TYPOGRAPHY -->
+          <div class="bank">
+            <div class="bank-hdr">
+              <span class="bank-title">04 &middot; OVERLAY &amp; SAFE-ZONE TYPOGRAPHY</span>
+              <span class="bank-sub">MONTSERRAT TRACKED</span>
+            </div>
+
+            <div class="param-box">
+              <span class="param-lbl">TOP WATERMARK (~12% FROM TOP)</span>
+              <input id="topText" class="lcd-input" type="text" value="ROKINA MUSIC" />
+            </div>
+
+            <div class="controls-grid-3">
+              <div class="param-box">
+                <div class="param-top">
+                  <span class="param-lbl">SIZE</span>
+                  <span id="topFontSizeVal" class="lcd-badge">38px</span>
+                </div>
+                <input id="topFontSize" class="hw-fader" type="range" min="20" max="72" value="38" />
+              </div>
+              <div class="param-box">
+                <div class="param-top">
+                  <span class="param-lbl">TRACK</span>
+                  <span id="topSpacingVal" class="lcd-badge">12px</span>
+                </div>
+                <input id="topSpacing" class="hw-fader" type="range" min="0" max="26" value="12" />
+              </div>
+              <div class="param-box">
+                <div class="param-top">
+                  <span class="param-lbl">TOP %</span>
+                  <span id="topMarginVal" class="lcd-badge">12%</span>
+                </div>
+                <input id="topMargin" class="hw-fader" type="range" min="6" max="24" step="0.5" value="12" />
+              </div>
+            </div>
+
+            <div class="param-box">
+              <span class="param-lbl">BOTTOM CTA (~22% FROM BOTTOM)</span>
+              <input id="bottomText" class="lcd-input" type="text" value="FULL 1H MIX ON YOUTUBE" />
+            </div>
+
+            <div class="controls-grid-3">
+              <div class="param-box">
+                <div class="param-top">
+                  <span class="param-lbl">SIZE</span>
+                  <span id="bottomFontSizeVal" class="lcd-badge">32px</span>
+                </div>
+                <input id="bottomFontSize" class="hw-fader" type="range" min="18" max="60" value="32" />
+              </div>
+              <div class="param-box">
+                <div class="param-top">
+                  <span class="param-lbl">TRACK</span>
+                  <span id="bottomSpacingVal" class="lcd-badge">6px</span>
+                </div>
+                <input id="bottomSpacing" class="hw-fader" type="range" min="0" max="20" value="6" />
+              </div>
+              <div class="param-box">
+                <div class="param-top">
+                  <span class="param-lbl">BOT %</span>
+                  <span id="bottomMarginVal" class="lcd-badge">22%</span>
+                </div>
+                <input id="bottomMargin" class="hw-fader" type="range" min="12" max="36" step="0.5" value="22" />
+              </div>
+            </div>
+
+            <div class="hw-row compact-row">
+              <div class="param-box" style="flex:1;">
+                <div class="param-top">
+                  <span class="param-lbl">VIGNETTE</span>
+                  <span id="vignetteVal" class="lcd-badge">65%</span>
+                </div>
+                <input id="vignetteStrength" class="hw-fader" type="range" min="0" max="100" value="65" />
+              </div>
+              <button id="btnSessionToggle" class="hw-btn sm" type="button" data-active="false">
+                + SESSION TITLE
+              </button>
+              <input id="appendSessionTitle" type="checkbox" hidden />
+              <button id="btnUpperToggle" class="hw-btn sm on-blue" type="button" data-active="true">
+                UPPERCASE
+              </button>
+              <input id="uppercaseText" type="checkbox" checked hidden />
+            </div>
+          </div>
+
+          <!-- BANK 6: BATCH EXPORT & RENDER QUEUE -->
+          <div class="bank grow-1">
+            <div class="bank-hdr">
+              <span class="bank-title">05 &middot; BATCH EXPORT &amp; RENDER QUEUE</span>
+              <span id="batchSummaryShort" class="bank-sub">IDLE</span>
+            </div>
+
+            <div class="hw-row">
+              <input id="outputDirInput" class="lcd-input" type="text" placeholder="/output_reels" />
+              <button id="btnBrowseOutput" class="hw-btn sm">BROWSE</button>
+            </div>
+
+            <div class="hw-row">
+              <button id="btnStartRender" class="hw-btn lg on-blue" style="flex:1;" disabled>
+                &#9654; GENERATE REELS
+              </button>
+              <button id="btnCancelRender" class="hw-btn lg on-red hidden">
+                &#9632; CANCEL
+              </button>
+            </div>
+
+            <div class="lcd queue-lcd">
+              <div id="taskList" class="task-list">
+                <div class="lcd-empty">RENDER QUEUE EMPTY &middot; OUTPUT NAMED [AUDIONAME]_REEL_01.MP4</div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- COLUMN 3: 9:16 VERTICAL STUDIO MONITOR -->
+        <aside class="col col-right">
+          <div class="bank grow-1">
+            <div class="bank-hdr">
+              <span class="bank-title">LIVE 9:16 MONITOR</span>
+              <span class="bank-sub">WYSIWYG</span>
+            </div>
+
+            <div class="monitor-bezel">
+              <div class="phone-frame">
+                <img id="previewImage" alt="Live 9:16 Reel Preview" />
+                <div id="previewLoader" class="preview-loader hidden">SYNCING...</div>
+              </div>
+            </div>
+
+            <div class="hw-row" style="justify-content:center;">
+              <button id="btnSafeZonesToggle" class="hw-btn sm" type="button" data-active="false">
+                SAFE ZONES
+              </button>
+              <input id="showSafeZones" type="checkbox" hidden />
+              <button id="btnCycleVideo" class="hw-btn sm">NEXT CLIP</button>
+            </div>
+
+            <div id="previewCaption" class="monitor-caption">
+              STUDIO STANDBY &middot; LOAD VIDEO CLIPS
+            </div>
+          </div>
+        </aside>
+      </main>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>
