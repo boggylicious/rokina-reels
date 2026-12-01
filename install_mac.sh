@@ -25,7 +25,8 @@ python3 -m venv .venv
 .venv/bin/pip install --upgrade pip
 .venv/bin/pip install -r requirements.txt
 
-chmod +x run_mac.command run.sh
+chmod +x run_mac.command run.sh build_mac_app.sh
+./build_mac_app.sh
 
 echo ""
-echo "Installation complete! Double-click 'run_mac.command' to launch Rokina Reels."
+echo "Installation complete! Launch 'Rokina Reels' from ~/Applications, Spotlight, or double-click 'run_mac.command'."

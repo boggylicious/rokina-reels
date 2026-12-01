@@ -18,7 +18,15 @@ A local web utility powered by **Python + FastAPI + Pillow + NumPy + FFmpeg** th
   - Exports to `output_reels/` as `[AudioName]_Reel_01.mp4` with **H.264 (`CRF 18`)** and **AAC `320kbps`**, parallel or sequential, with live per-clip progress.
 
 ## Quick Start
+
+### Linux
 ```bash
 ./run.sh
 ```
-Then open `http://127.0.0.1:8765` in your browser (opens automatically on Linux desktops).
+Opens **Rokina Reels** in a standalone desktop app window (with custom Desktop launcher support).
+
+### macOS (Apple Silicon & Intel)
+```bash
+./install_mac.sh
+```
+This installs FFmpeg (via Homebrew if needed), sets up the Python virtual environment, and builds a native **`~/Applications/Rokina Reels.app`** bundle with Retina `.icns` icon (launchable from Spotlight, Dock, `~/Applications`, or by double-clicking `run_mac.command`).
