@@ -9,7 +9,7 @@ html, body {
   height: 100%;
   overflow: hidden;
   background: #111316;
-  font-family: "DejaVu Sans", "Liberation Sans", "Montserrat", sans-serif;
+  font-family: "DejaVu Sans", "Liberation Sans", -apple-system, BlinkMacSystemFont, "Montserrat", "Helvetica Neue", sans-serif;
   color: #1a1d22;
   user-select: none;
   -webkit-user-select: none;
@@ -109,7 +109,7 @@ input[type="number"] {
 }
 
 .oled-title {
-  font-family: "DejaVu Sans Mono", "Liberation Mono", monospace;
+  font-family: "DejaVu Sans Mono", "Liberation Mono", "SF Mono", Menlo, monospace;
   font-size: 11.5px;
   font-weight: 700;
   letter-spacing: 0.9px;
@@ -131,7 +131,7 @@ input[type="number"] {
 }
 
 .oled-sub {
-  font-family: "DejaVu Sans Mono", "Liberation Mono", monospace;
+  font-family: "DejaVu Sans Mono", "Liberation Mono", "SF Mono", Menlo, monospace;
   font-size: 9.5px;
   color: #8c9aab;
   white-space: nowrap;
@@ -177,7 +177,7 @@ input[type="number"] {
 }
 
 .oled-pct {
-  font-family: "DejaVu Sans Mono", "Liberation Mono", monospace;
+  font-family: "DejaVu Sans Mono", "Liberation Mono", "SF Mono", Menlo, monospace;
   font-size: 10px;
   font-weight: 700;
   width: 38px;
@@ -199,7 +199,7 @@ input[type="number"] {
   padding-left: 12px;
   min-width: 146px;
   border-left: 1px solid rgba(255, 255, 255, 0.11);
-  font-family: "DejaVu Sans Mono", "Liberation Mono", monospace;
+  font-family: "DejaVu Sans Mono", "Liberation Mono", "SF Mono", Menlo, monospace;
 }
 
 .oled-pill {
@@ -237,7 +237,7 @@ input[type="number"] {
   font-weight: 700;
   color: #242930;
   text-shadow: 0 1px 0 rgba(255, 255, 255, 0.5);
-  font-family: "DejaVu Sans Mono", monospace;
+  font-family: "DejaVu Sans Mono", "SF Mono", Menlo, monospace;
   letter-spacing: 0.3px;
 }
 
@@ -373,7 +373,7 @@ input[type="number"] {
   font-weight: 700;
   color: #293340;
   text-shadow: 0 1px 0 rgba(255, 255, 255, 0.42);
-  font-family: "DejaVu Sans Mono", monospace;
+  font-family: "DejaVu Sans Mono", "SF Mono", Menlo, monospace;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -387,7 +387,7 @@ input[type="number"] {
   box-shadow: inset 0 1px 5px rgba(0, 0, 0, 0.95), 0 1px 0 rgba(255, 255, 255, 0.42);
   border-radius: 4px;
   color: #e2e9f2;
-  font-family: "DejaVu Sans Mono", "Liberation Mono", monospace;
+  font-family: "DejaVu Sans Mono", "Liberation Mono", "SF Mono", Menlo, monospace;
   font-size: 10.5px;
 }
 
@@ -409,7 +409,7 @@ input[type="number"] {
   box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.9), 0 1px 0 rgba(255, 255, 255, 0.38);
   border-radius: 4px;
   color: #e4ebf5;
-  font-family: "DejaVu Sans Mono", "Liberation Mono", monospace;
+  font-family: "DejaVu Sans Mono", "Liberation Mono", "SF Mono", Menlo, monospace;
   font-size: 10.5px;
   height: 25px;
   padding: 0 8px;
@@ -506,7 +506,7 @@ input[type="number"] {
   background: rgba(79, 212, 255, 0.16);
   border: 1px solid rgba(79, 212, 255, 0.45);
   color: #4fd4ff;
-  font-family: "DejaVu Sans Mono", monospace;
+  font-family: "DejaVu Sans Mono", "SF Mono", Menlo, monospace;
   font-size: 9px;
   font-weight: 700;
   padding: 1px 6px;
@@ -570,7 +570,7 @@ input[type="number"] {
   background: #0c1016;
   border: 1px solid #353c45;
   color: #4fd4ff;
-  font-family: "DejaVu Sans Mono", monospace;
+  font-family: "DejaVu Sans Mono", "SF Mono", Menlo, monospace;
   font-size: 9.5px;
   font-weight: 700;
   padding: 1px 5px;
@@ -737,13 +737,86 @@ input[type="number"] {
   display: block;
 }
 
+.phone-frame img.preview-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+/* LIVE CSS PREVIEW KEYFRAMES FOR TEXT ANIMATIONS */
+@keyframes fxFadeIn {
+  0%   { opacity: 0; }
+  100% { opacity: 1; }
+}
+@keyframes fxSlideUp {
+  0%   { opacity: 0; transform: translateY(22px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+@keyframes fxSlideDown {
+  0%   { opacity: 0; transform: translateY(-22px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+@keyframes fxDropPop {
+  0%   { opacity: 0; transform: translateY(28px); }
+  25%  { opacity: 0; transform: translateY(28px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+@keyframes fxFloat {
+  0%   { transform: translateY(0); }
+  25%  { transform: translateY(4px); }
+  75%  { transform: translateY(-4px); }
+  100% { transform: translateY(0); }
+}
+
+.anim-fade       { animation: fxFadeIn 0.95s ease-out both; }
+.anim-fade-up    { animation: fxSlideUp 0.85s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.anim-slide-top  { animation: fxSlideDown 0.85s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.anim-slide-bot  { animation: fxSlideUp 0.85s cubic-bezier(0.22, 1, 0.36, 1) 0.14s both; }
+.anim-drop-pop   { animation: fxDropPop 0.9s cubic-bezier(0.16, 1, 0.3, 1) both; }
+.anim-float      { animation: fxFadeIn 0.85s ease-out both, fxFloat 3.6s ease-in-out 0.2s infinite; }
+
+/* VOICE-OVER LCD STRIP */
+.vo-lcd {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  padding: 0 9px;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.vo-lcd.drag-over {
+  border-color: #4fd4ff;
+  box-shadow: inset 0 0 8px rgba(79, 212, 255, 0.45);
+}
+.vo-name {
+  font-size: 10px;
+  font-weight: 700;
+  color: #4dff6e;
+  text-shadow: 0 0 6px rgba(77, 255, 110, 0.45);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.vo-name.empty {
+  color: #6f7f91;
+  font-weight: 500;
+  text-shadow: none;
+}
+.vo-controls.disabled {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
 .preview-loader {
   position: absolute;
   inset: 0;
   background: rgba(8, 11, 16, 0.62);
   display: grid;
   place-items: center;
-  font-family: "DejaVu Sans Mono", monospace;
+  font-family: "DejaVu Sans Mono", "SF Mono", Menlo, monospace;
   font-size: 10.5px;
   font-weight: 700;
   letter-spacing: 1px;
@@ -752,7 +825,7 @@ input[type="number"] {
 }
 
 .monitor-caption {
-  font-family: "DejaVu Sans Mono", monospace;
+  font-family: "DejaVu Sans Mono", "SF Mono", Menlo, monospace;
   font-size: 9px;
   font-weight: 700;
   color: #242a32;
@@ -791,7 +864,7 @@ input[type="number"] {
   background: linear-gradient(180deg, #161c24 0%, #0b0e13 100%);
   border: 1px solid #4fd4ff;
   color: #4fd4ff;
-  font-family: "DejaVu Sans Mono", monospace;
+  font-family: "DejaVu Sans Mono", "SF Mono", Menlo, monospace;
   font-size: 11px;
   font-weight: 700;
   padding: 8px 14px;

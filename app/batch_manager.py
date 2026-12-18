@@ -152,6 +152,11 @@ class BatchManager:
         fade_in_sec: float = 1.2,
         fade_out_sec: float = 1.5,
         parallel_workers: int = 2,
+        text_animation: str = "none",
+        voiceover_path: Optional[str] = None,
+        vo_delay_sec: float = 1.5,
+        vo_volume_db: float = 0.0,
+        vo_duck_db: float = -8.0,
     ) -> BatchJob:
         output_dir.mkdir(parents=True, exist_ok=True)
         job_id = uuid.uuid4().hex[:10]
@@ -174,6 +179,11 @@ class BatchManager:
                 fade_in_sec,
                 fade_out_sec,
                 max(1, min(4, parallel_workers)),
+                text_animation,
+                voiceover_path,
+                vo_delay_sec,
+                vo_volume_db,
+                vo_duck_db,
             ),
             daemon=True,
         )
@@ -194,6 +204,11 @@ class BatchManager:
         fade_in_sec: float,
         fade_out_sec: float,
         parallel_workers: int,
+        text_animation: str = "none",
+        voiceover_path: Optional[str] = None,
+        vo_delay_sec: float = 1.5,
+        vo_volume_db: float = 0.0,
+        vo_duck_db: float = -8.0,
     ) -> None:
         try:
             pool = NonRepeatingVideoPool(video_paths)
@@ -263,6 +278,12 @@ class BatchManager:
                         enable_zoom=enable_zoom,
                         fade_in_sec=fade_in_sec,
                         fade_out_sec=fade_out_sec,
+                        text_animation=text_animation,
+                        drop_offset_sec=max(0.25, sl.drop_sec - sl.start_sec),
+                        voiceover_path=voiceover_path,
+                        vo_delay_sec=vo_delay_sec,
+                        vo_volume_db=vo_volume_db,
+                        vo_duck_db=vo_duck_db,
                         on_progress=lambda p: setattr(task_state, "progress", p),
                         cancel_event=job.cancel_event,
                     )

@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 
 echo "=== Installing Rokina Reels Auto-Generator (macOS) ==="
 
-if ! command -v ffmpeg >/dev/null 2>&1; then
+if ! command -v ffmpeg >/dev/null 2>&1 && [ ! -x /opt/homebrew/bin/ffmpeg ] && [ ! -x /usr/local/bin/ffmpeg ]; then
   if command -v brew >/dev/null 2>&1; then
     echo "Installing FFmpeg via Homebrew..."
     brew install ffmpeg
@@ -20,13 +20,8 @@ if ! command -v python3 >/dev/null 2>&1; then
   exit 1
 fi
 
-echo "Creating Python virtual environment..."
-python3 -m venv .venv
-.venv/bin/pip install --upgrade pip
-.venv/bin/pip install -r requirements.txt
-
 chmod +x run_mac.command run.sh build_mac_app.sh
 ./build_mac_app.sh
 
 echo ""
-echo "Installation complete! Launch 'Rokina Reels' from ~/Applications, Spotlight, or double-click 'run_mac.command'."
+echo "Installation complete! Launch 'Rokina Reels' from /Applications, Spotlight, or Dock."

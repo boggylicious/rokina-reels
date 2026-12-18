@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import sys
@@ -15,23 +16,32 @@ from pydantic import BaseModel, Field
 
 from app.audio_analyzer import AUDIO_EXTENSIONS, analyze_audio_drops
 from app.batch_manager import BatchManager
-from app.overlay_renderer import OverlayConfig, render_preview_jpeg
-from app.video_renderer import VIDEO_EXTENSIONS
+from app.overlay_renderer import OverlayConfig, render_preview_jpeg, render_preview_layers
+from app.video_renderer import TEXT_ANIMATIONS, VIDEO_EXTENSIONS
 
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 STATIC_DIR = BASE_DIR / "static"
-DEFAULT_OUTPUT_DIR = BASE_DIR / "output_reels"
-UPLOADS_DIR = BASE_DIR / "uploads"
+DEFAULT_OUTPUT_DIR = Path(
+    os.environ.get("ROKINA_OUTPUT_DIR") or (BASE_DIR / "output_reels")
+).expanduser()
+UPLOADS_DIR = Path(
+    os.environ.get("ROKINA_UPLOADS_DIR") or (BASE_DIR / "uploads")
+).expanduser()
 
 DEFAULT_OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 (UPLOADS_DIR / "video").mkdir(parents=True, exist_ok=True)
 (UPLOADS_DIR / "audio").mkdir(parents=True, exist_ok=True)
+(UPLOADS_DIR / "voiceover").mkdir(parents=True, exist_ok=True)
+
+VOICEOVER_EXTENSIONS = AUDIO_EXTENSIONS | {".aif", ".aiff"}
 
 app = FastAPI(title="Rokina Reels Auto-Generator")
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 batch_manager = BatchManager()
+_native_browse_folder = None  # Optional native macOS WKWebView folder picker hook
+_native_browse_file = None    # Optional native macOS WKWebView audio file picker hook
 
 
 class BrowseRequest(BaseModel):
@@ -87,6 +97,11 @@ class BatchRenderRequest(BaseModel):
     parallel_workers: int = Field(default=2, ge=1, le=4)
     output_dir: Optional[str] = None
     overlay: OverlayPayload = Field(default_factory=OverlayPayload)
+    text_animation: str = Field(default="none")
+    voiceover_path: Optional[str] = None
+    vo_delay_sec: float = Field(default=1.5, ge=0.0, le=20.0)
+    vo_volume_db: float = Field(default=0.0, ge=-12.0, le=12.0)
+    vo_duck_db: float = Field(default=-8.0, ge=-18.0, le=0.0)
 
 
 class OpenFolderRequest(BaseModel):
@@ -127,9 +142,25 @@ def get_defaults():
 @app.post("/api/browse-folder")
 def browse_folder(req: BrowseRequest):
     """Open native OS folder picker (macOS osascript or Linux zenity)."""
+    if _native_browse_folder is not None:
+        try:
+            chosen = _native_browse_folder(req.title, req.initial_dir)
+            return {"path": chosen, "supported": True}
+        except Exception:
+            pass
+
     if sys.platform == "darwin":
-        prompt = req.title.replace('"', '\\"')
-        script = f'POSIX path of (choose folder with prompt "{prompt}")'
+        prompt = req.title.replace("\\", "\\\\").replace('"', '\\"')
+        default_loc = ""
+        if req.initial_dir:
+            init_p = Path(req.initial_dir).expanduser()
+            if init_p.exists() and init_p.is_dir():
+                safe_dir = str(init_p).replace("\\", "\\\\").replace('"', '\\"')
+                default_loc = f' default location (POSIX file "{safe_dir}")'
+        script = (
+            'tell current application to activate\n'
+            f'POSIX path of (choose folder with prompt "{prompt}"{default_loc})'
+        )
         try:
             proc = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=120)
             if proc.returncode == 0 and proc.stdout.strip():
@@ -162,11 +193,62 @@ def scan_folder(req: ScanFolderRequest):
     return {"folder": str(folder.resolve()), "files": files}
 
 
+@app.post("/api/browse-file")
+def browse_file(req: BrowseRequest):
+    """Open native OS single audio file picker (for WAV/MP3 voice-over)."""
+    chosen: Optional[str] = None
+    if _native_browse_file is not None:
+        try:
+            chosen = _native_browse_file(req.title, req.initial_dir)
+        except Exception:
+            chosen = None
+    elif sys.platform == "darwin":
+        prompt = req.title.replace("\\", "\\\\").replace('"', '\\"')
+        script = (
+            'tell current application to activate\n'
+            f'POSIX path of (choose file with prompt "{prompt}" of type {{"wav", "mp3", "m4a", "flac", "aif", "aiff", "ogg"}})'
+        )
+        try:
+            proc = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=120)
+            if proc.returncode == 0 and proc.stdout.strip():
+                chosen = proc.stdout.strip()
+        except Exception:
+            return {"file": None, "supported": False}
+    else:
+        zenity = shutil.which("zenity")
+        if not zenity:
+            return {"file": None, "supported": False}
+        cmd = [
+            zenity, "--file-selection", f"--title={req.title}",
+            "--file-filter=Audio (*.wav *.mp3 *.m4a *.flac *.aif *.aiff *.ogg) | *.wav *.mp3 *.m4a *.flac *.aif *.aiff *.ogg",
+        ]
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+            if proc.returncode == 0 and proc.stdout.strip():
+                chosen = proc.stdout.strip()
+        except Exception:
+            return {"file": None, "supported": False}
+
+    if not chosen:
+        return {"file": None, "supported": True}
+    p = Path(chosen).expanduser()
+    if not p.is_file():
+        return {"file": None, "supported": True}
+    return {
+        "supported": True,
+        "file": {
+            "name": p.name,
+            "path": str(p.resolve()),
+            "size_mb": round(p.stat().st_size / (1024 * 1024), 2),
+        },
+    }
+
+
 @app.post("/api/upload/{kind}")
 async def upload_files(kind: str, files: List[UploadFile] = File(...)):
-    if kind not in {"video", "audio"}:
-        raise HTTPException(status_code=400, detail="kind must be 'video' or 'audio'")
-    exts = VIDEO_EXTENSIONS if kind == "video" else AUDIO_EXTENSIONS
+    if kind not in {"video", "audio", "voiceover"}:
+        raise HTTPException(status_code=400, detail="kind must be 'video', 'audio', or 'voiceover'")
+    exts = VIDEO_EXTENSIONS if kind == "video" else (VOICEOVER_EXTENSIONS if kind == "voiceover" else AUDIO_EXTENSIONS)
     target_dir = UPLOADS_DIR / kind
     target_dir.mkdir(parents=True, exist_ok=True)
 
@@ -189,7 +271,8 @@ async def upload_files(kind: str, files: List[UploadFile] = File(...)):
                 "size_mb": round(dest.stat().st_size / (1024 * 1024), 2),
             }
         )
-    return {"saved": saved, "all_files": _scan_media_files(target_dir, kind)}
+    all_files = saved if kind == "voiceover" else _scan_media_files(target_dir, kind)
+    return {"saved": saved, "all_files": all_files}
 
 
 @app.delete("/api/uploads/{kind}")
@@ -235,12 +318,31 @@ def generate_preview(req: PreviewRequest):
         raise HTTPException(status_code=500, detail=str(exc))
 
 
+@app.post("/api/preview-layers")
+def generate_preview_layers(req: PreviewRequest):
+    try:
+        return render_preview_layers(
+            config=req.overlay.to_config(),
+            video_path=req.video_path,
+            session_title=req.session_title,
+            show_safe_zones=req.show_safe_zones,
+            preview_width=540,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
 @app.post("/api/render")
 def start_render(req: BatchRenderRequest):
     if not req.audio_paths:
         raise HTTPException(status_code=400, detail="Please add at least one audio track.")
     if not req.video_paths:
         raise HTTPException(status_code=400, detail="Please add at least one background video clip.")
+
+    anim = req.text_animation if req.text_animation in TEXT_ANIMATIONS else "none"
+    vo_path = req.voiceover_path.strip() if req.voiceover_path else None
+    if vo_path and not Path(vo_path).expanduser().is_file():
+        raise HTTPException(status_code=400, detail=f"Voice-over file not found: {vo_path}")
 
     out_dir = Path(req.output_dir).expanduser() if req.output_dir else DEFAULT_OUTPUT_DIR
     job = batch_manager.start_batch(
@@ -255,6 +357,11 @@ def start_render(req: BatchRenderRequest):
         fade_in_sec=req.fade_in_sec,
         fade_out_sec=req.fade_out_sec,
         parallel_workers=req.parallel_workers,
+        text_animation=anim,
+        voiceover_path=str(Path(vo_path).expanduser()) if vo_path else None,
+        vo_delay_sec=req.vo_delay_sec,
+        vo_volume_db=req.vo_volume_db,
+        vo_duck_db=req.vo_duck_db,
     )
     return job.to_dict()
 

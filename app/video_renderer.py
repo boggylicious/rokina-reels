@@ -10,22 +10,28 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from app.audio_analyzer import probe_media_duration
-from app.overlay_renderer import OverlayConfig, render_overlay_image
+from app.overlay_renderer import (
+    OverlayConfig,
+    render_overlay_image,
+    render_text_layers,
+    render_vignette_image,
+)
 
 
 VIDEO_EXTENSIONS = {".mp4", ".mov", ".mkv", ".webm", ".m4v"}
+TEXT_ANIMATIONS = {"none", "fade", "fade_up", "slide_split", "drop_pop", "float"}
 
 
-def _build_video_filtergraph(
+def _build_base_video_filtergraph(
     video_duration: float,
     target_duration: float,
     loop_mode: str,
     enable_zoom: bool,
     zoom_end: float = 1.04,
-) -> tuple[list[str], str]:
+) -> tuple[list[str], list[str], str]:
     """
-    Build input pre-flags (for input 0) and filter_complex string for video + overlay.
-    Input 0 = background video, Input 1 = audio, Input 2 = 1080x1920 RGBA overlay PNG.
+    Build input pre-flags (for input 0), filter_complex parts up to `[vbase]`,
+    and the output pad label before overlays are composited.
     """
     fps = 30
     total_frames = max(1, int(round(target_duration * fps)))
@@ -48,10 +54,8 @@ def _build_video_filtergraph(
     elif loop_mode == "crossfade" and video_duration >= 1.5:
         fade_d = round(min(0.6, video_duration * 0.22), 3)
         step = max(0.5, video_duration - fade_d)
-        # Number of copies needed to cover target_duration
         copies = max(2, math.ceil((target_duration + 0.3 - fade_d) / step))
         if copies > 8:
-            # Very short clip relative to target: fall back to stream_loop for efficiency
             input_pre_args = ["-stream_loop", "-1"]
             parts.append(
                 f"[0:v]trim=duration={target_duration:.3f},setpts=PTS-STARTPTS,{norm_chain}[vloop]"
@@ -69,7 +73,6 @@ def _build_video_filtergraph(
                 prev = out_lbl
             parts.append(f"[vxf]trim=duration={target_duration:.3f},setpts=PTS-STARTPTS[vloop]")
     elif loop_mode == "pingpong" and video_duration >= 0.8:
-        # Seamless forward + reverse boomerang, repeated as needed
         boomerang_dur = video_duration * 2.0
         reps = max(1, math.ceil((target_duration + 0.2) / boomerang_dur))
         if reps <= 6:
@@ -93,7 +96,6 @@ def _build_video_filtergraph(
                 f"[0:v]trim=duration={target_duration:.3f},setpts=PTS-STARTPTS,{norm_chain}[vloop]"
             )
     else:
-        # Simple seamless stream loop
         input_pre_args = ["-stream_loop", "-1"]
         parts.append(
             f"[0:v]trim=duration={target_duration:.3f},setpts=PTS-STARTPTS,{norm_chain}[vloop]"
@@ -110,8 +112,63 @@ def _build_video_filtergraph(
     else:
         video_ready = "[vloop]"
 
-    parts.append(f"{video_ready}[2:v]overlay=0:0:shortest=0,format=yuv420p[vout]")
-    return input_pre_args, ";".join(parts)
+    return input_pre_args, parts, video_ready
+
+
+def _build_audio_filtergraph(
+    duration_sec: float,
+    fade_in_sec: float,
+    fade_out_sec: float,
+    vo_input_idx: Optional[int],
+    vo_duration: float,
+    vo_delay_sec: float,
+    vo_volume_db: float,
+    vo_duck_db: float,
+) -> str:
+    """Build audio filtergraph with optional voice-over track and sidechain music ducking."""
+    fi = min(fade_in_sec, duration_sec * 0.3)
+    fo = min(fade_out_sec, duration_sec * 0.3)
+    fo_start = max(0.0, duration_sec - fo)
+
+    if vo_input_idx is None:
+        return f"[1:a]afade=t=in:st=0:d={fi:.3f},afade=t=out:st={fo_start:.3f}:d={fo:.3f}[aout]"
+
+    delay_sec = max(0.0, min(max(0.0, duration_sec - 0.5), vo_delay_sec))
+    max_vo_dur = max(0.2, duration_sec - delay_sec)
+    eff_vo_dur = min(vo_duration if vo_duration > 0.05 else max_vo_dur, max_vo_dur)
+    vo_fo = min(0.25, eff_vo_dur * 0.2)
+    vo_fo_st = max(0.0, eff_vo_dur - vo_fo)
+    delay_ms = int(round(delay_sec * 1000))
+
+    music_fc = (
+        f"[1:a]aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,"
+        f"afade=t=in:st=0:d={fi:.3f},afade=t=out:st={fo_start:.3f}:d={fo:.3f}[amusic]"
+    )
+    vo_chain = (
+        f"[{vo_input_idx}:a]aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,"
+        f"atrim=0:{eff_vo_dur:.3f},asetpts=PTS-STARTPTS,"
+        f"afade=t=in:st=0:d=0.04,afade=t=out:st={vo_fo_st:.3f}:d={vo_fo:.3f},"
+        f"volume={vo_volume_db:.1f}dB,adelay={delay_ms}:all=1,"
+        f"apad=whole_dur={duration_sec:.3f}"
+    )
+
+    if vo_duck_db < -0.5:
+        duck_mag = min(18.0, abs(vo_duck_db))
+        ratio = round(1.5 + (duck_mag / 18.0) * 12.5, 2)
+        thresh = round(max(0.008, 0.03 - (duck_mag / 18.0) * 0.02), 4)
+        return (
+            f"{music_fc};{vo_chain},asplit=2[vo_sc][vo_mix];"
+            f"[amusic][vo_sc]sidechaincompress=threshold={thresh}:ratio={ratio}"
+            f":attack=45:release=360:knee=2.828:makeup=1[aducked];"
+            f"[aducked][vo_mix]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,"
+            f"alimiter=limit=0.95[aout]"
+        )
+
+    return (
+        f"{music_fc};{vo_chain}[vo_mix];"
+        f"[amusic][vo_mix]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,"
+        f"alimiter=limit=0.95[aout]"
+    )
 
 
 def render_reel(
@@ -126,6 +183,12 @@ def render_reel(
     enable_zoom: bool = True,
     fade_in_sec: float = 1.2,
     fade_out_sec: float = 1.5,
+    text_animation: str = "none",
+    drop_offset_sec: float = 3.0,
+    voiceover_path: Optional[str | Path] = None,
+    vo_delay_sec: float = 1.5,
+    vo_volume_db: float = 0.0,
+    vo_duck_db: float = -8.0,
     on_progress: Optional[Callable[[float], None]] = None,
     cancel_event: Optional[threading.Event] = None,
 ) -> Path:
@@ -133,28 +196,131 @@ def render_reel(
     out = Path(output_path)
     out.parent.mkdir(parents=True, exist_ok=True)
 
+    anim = text_animation if text_animation in TEXT_ANIMATIONS else "none"
     video_dur = probe_media_duration(video_path)
-    pre_args, video_fc = _build_video_filtergraph(
+    pre_args, parts, video_ready = _build_base_video_filtergraph(
         video_duration=video_dur,
         target_duration=duration_sec,
         loop_mode=loop_mode,
         enable_zoom=enable_zoom,
     )
 
-    # Clamp fades safely to clip duration
-    fi = min(fade_in_sec, duration_sec * 0.3)
-    fo = min(fade_out_sec, duration_sec * 0.3)
-    fo_start = max(0.0, duration_sec - fo)
-    audio_fc = f"[1:a]afade=t=in:st=0:d={fi:.3f},afade=t=out:st={fo_start:.3f}:d={fo:.3f}[aout]"
-    full_fc = f"{video_fc};{audio_fc}"
+    temp_files: list[Path] = []
+    extra_inputs: list[str] = []
+    next_idx = 2
 
-    # Render PNG overlay to a temporary file
-    overlay_img = render_overlay_image(overlay_config, session_title=session_title)
-    with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp_png:
-        overlay_png_path = Path(tmp_png.name)
-        overlay_img.save(overlay_png_path, format="PNG")
+    def _save_tmp_png(img) -> Path:
+        with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tf:
+            p = Path(tf.name)
+            img.save(p, format="PNG")
+        temp_files.append(p)
+        return p
 
     try:
+        out_d = min(0.85, duration_sec * 0.15)
+        out_st = max(0.5, duration_sec - out_d - 0.05)
+
+        if anim == "none":
+            ov_png = _save_tmp_png(render_overlay_image(overlay_config, session_title=session_title))
+            extra_inputs += ["-i", str(ov_png)]
+            parts.append(f"{video_ready}[{next_idx}:v]overlay=0:0:shortest=0,format=yuv420p[vout]")
+            next_idx += 1
+        elif anim == "slide_split":
+            vig_png = _save_tmp_png(render_vignette_image(overlay_config))
+            top_img, bot_img = render_text_layers(overlay_config, session_title=session_title)
+            top_png = _save_tmp_png(top_img)
+            bot_png = _save_tmp_png(bot_img)
+
+            vig_idx = next_idx
+            top_idx = next_idx + 1
+            bot_idx = next_idx + 2
+            next_idx += 3
+
+            extra_inputs += [
+                "-i", str(vig_png),
+                "-loop", "1", "-t", f"{duration_sec:.3f}", "-r", "30", "-i", str(top_png),
+                "-loop", "1", "-t", f"{duration_sec:.3f}", "-r", "30", "-i", str(bot_png),
+            ]
+            parts.append(f"{video_ready}[{vig_idx}:v]overlay=0:0:shortest=0[vvig]")
+            parts.append(
+                f"[{top_idx}:v]format=rgba,"
+                f"fade=t=in:st=0.20:d=0.85:alpha=1,"
+                f"fade=t=out:st={out_st:.3f}:d={out_d:.3f}:alpha=1[ttop]"
+            )
+            parts.append(
+                f"[{bot_idx}:v]format=rgba,"
+                f"fade=t=in:st=0.35:d=0.85:alpha=1,"
+                f"fade=t=out:st={out_st:.3f}:d={out_d:.3f}:alpha=1[tbot]"
+            )
+            parts.append(
+                "[vvig][ttop]overlay=x=0:"
+                "y='-46*pow(1-min(1,max(0,(t-0.20)/0.85)),3)':shortest=1[v1]"
+            )
+            parts.append(
+                "[v1][tbot]overlay=x=0:"
+                "y='46*pow(1-min(1,max(0,(t-0.35)/0.85)),3)':shortest=1,format=yuv420p[vout]"
+            )
+        else:
+            vig_png = _save_tmp_png(render_vignette_image(overlay_config))
+            top_img, bot_img = render_text_layers(overlay_config, session_title=session_title)
+            top_img.alpha_composite(bot_img)
+            txt_png = _save_tmp_png(top_img)
+
+            vig_idx = next_idx
+            txt_idx = next_idx + 1
+            next_idx += 2
+
+            extra_inputs += [
+                "-i", str(vig_png),
+                "-loop", "1", "-t", f"{duration_sec:.3f}", "-r", "30", "-i", str(txt_png),
+            ]
+            parts.append(f"{video_ready}[{vig_idx}:v]overlay=0:0:shortest=0[vvig]")
+
+            if anim == "fade":
+                in_st, in_d, y_expr = 0.25, 0.95, "0"
+            elif anim == "fade_up":
+                in_st, in_d = 0.20, 0.85
+                y_expr = "46*pow(1-min(1,max(0,(t-0.20)/0.85)),3)"
+            elif anim == "drop_pop":
+                in_st = max(0.25, min(max(0.3, duration_sec - 2.2), drop_offset_sec - 0.15))
+                in_d = 0.55
+                y_expr = f"56*pow(1-min(1,max(0,(t-{in_st:.3f})/0.55)),3)"
+            else:  # float
+                in_st, in_d = 0.20, 0.90
+                y_expr = "7*sin(2*PI*t/3.6)"
+
+            parts.append(
+                f"[{txt_idx}:v]format=rgba,"
+                f"fade=t=in:st={in_st:.3f}:d={in_d:.3f}:alpha=1,"
+                f"fade=t=out:st={out_st:.3f}:d={out_d:.3f}:alpha=1[ttxt]"
+            )
+            parts.append(
+                f"[vvig][ttxt]overlay=x=0:y='{y_expr}':shortest=1,format=yuv420p[vout]"
+            )
+
+        vo_idx: Optional[int] = None
+        vo_dur = 0.0
+        if voiceover_path and Path(voiceover_path).is_file():
+            vo_idx = next_idx
+            next_idx += 1
+            extra_inputs += ["-i", str(voiceover_path)]
+            try:
+                vo_dur = probe_media_duration(voiceover_path)
+            except Exception:
+                vo_dur = 0.0
+
+        audio_fc = _build_audio_filtergraph(
+            duration_sec=duration_sec,
+            fade_in_sec=fade_in_sec,
+            fade_out_sec=fade_out_sec,
+            vo_input_idx=vo_idx,
+            vo_duration=vo_dur,
+            vo_delay_sec=vo_delay_sec,
+            vo_volume_db=vo_volume_db,
+            vo_duck_db=vo_duck_db,
+        )
+        full_fc = ";".join(parts) + ";" + audio_fc
+
         cmd = [
             "ffmpeg",
             "-y",
@@ -167,7 +333,7 @@ def render_reel(
             "-ss", f"{start_sec:.3f}",
             "-t", f"{duration_sec:.3f}",
             "-i", str(audio_path),
-            "-i", str(overlay_png_path),
+            *extra_inputs,
             "-filter_complex", full_fc,
             "-map", "[vout]",
             "-map", "[aout]",
@@ -225,4 +391,5 @@ def render_reel(
             on_progress(1.0)
         return out
     finally:
-        overlay_png_path.unlink(missing_ok=True)
+        for p in temp_files:
+            p.unlink(missing_ok=True)

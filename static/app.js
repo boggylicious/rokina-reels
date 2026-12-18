@@ -2,6 +2,7 @@
   const state = {
     videos: [], // [{ name, path, size_mb }]
     audios: [], // [{ name, path, size_mb }]
+    voiceover: null, // { name, path, size_mb } | null
     previewVideoIndex: 0,
     activeJobId: null,
     pollTimer: null,
@@ -62,9 +63,19 @@
     state.previewTimer = setTimeout(requestPreview, delay);
   }
 
+  function clearFxPreviewLayers() {
+    const topEl = $("previewTopLayer");
+    const botEl = $("previewBotLayer");
+    topEl.className = "preview-layer hidden";
+    botEl.className = "preview-layer hidden";
+    topEl.removeAttribute("src");
+    botEl.removeAttribute("src");
+  }
+
   async function requestPreview() {
     const loader = $("previewLoader");
     loader.classList.remove("hidden");
+    clearFxPreviewLayers();
     const sampleVideo = state.videos.length
       ? state.videos[state.previewVideoIndex % state.videos.length]
       : null;
@@ -93,6 +104,141 @@
       console.error(err);
     } finally {
       loader.classList.add("hidden");
+    }
+  }
+
+  async function playTextFxPreview() {
+    const anim = $("textAnimation").value;
+    if (anim === "none") {
+      await requestPreview();
+      showToast("Static text mode (no animation).");
+      return;
+    }
+    const loader = $("previewLoader");
+    loader.classList.remove("hidden");
+    const sampleVideo = state.videos.length
+      ? state.videos[state.previewVideoIndex % state.videos.length]
+      : null;
+    const sampleAudio = state.audios.length ? state.audios[0].name : "Sunset_Afro_House_Session_01.mp3";
+
+    try {
+      const res = await fetch("/api/preview-layers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          overlay: getOverlayPayload(),
+          video_path: sampleVideo ? sampleVideo.path : null,
+          session_title: sampleAudio,
+          show_safe_zones: $("showSafeZones").checked,
+        }),
+      });
+      if (!res.ok) throw new Error("Animation preview failed");
+      const layers = await res.json();
+
+      const bgEl = $("previewImage");
+      const topEl = $("previewTopLayer");
+      const botEl = $("previewBotLayer");
+
+      bgEl.src = layers.bg;
+      topEl.className = "preview-layer";
+      botEl.className = "preview-layer";
+      topEl.src = layers.top;
+      botEl.src = layers.bot;
+
+      // Force reflow so CSS keyframe replays cleanly on every click
+      void topEl.offsetWidth;
+
+      if (anim === "fade") {
+        topEl.classList.add("anim-fade");
+        botEl.classList.add("anim-fade");
+      } else if (anim === "fade_up") {
+        topEl.classList.add("anim-fade-up");
+        botEl.classList.add("anim-fade-up");
+      } else if (anim === "slide_split") {
+        topEl.classList.add("anim-slide-top");
+        botEl.classList.add("anim-slide-bot");
+      } else if (anim === "drop_pop") {
+        topEl.classList.add("anim-drop-pop");
+        botEl.classList.add("anim-drop-pop");
+      } else if (anim === "float") {
+        topEl.classList.add("anim-float");
+        botEl.classList.add("anim-float");
+      }
+    } catch (err) {
+      console.error(err);
+      showToast("Could not play text FX preview.");
+    } finally {
+      loader.classList.add("hidden");
+    }
+  }
+
+  function updateVoiceoverUI() {
+    const nameEl = $("voFileName");
+    const badgeEl = $("voStatusBadge");
+    const clearBtn = $("btnClearVo");
+    const ctrls = $("voControlsRow");
+    if (state.voiceover) {
+      nameEl.textContent = `${state.voiceover.name} (${state.voiceover.size_mb} MB)`;
+      nameEl.title = state.voiceover.path;
+      nameEl.classList.remove("empty");
+      badgeEl.textContent = "ACTIVE";
+      clearBtn.classList.remove("hidden");
+      ctrls.classList.remove("disabled");
+    } else {
+      nameEl.textContent = "NO VOICE-OVER · DROP WAV OR BROWSE";
+      nameEl.title = "";
+      nameEl.classList.add("empty");
+      badgeEl.textContent = "OFF";
+      clearBtn.classList.add("hidden");
+      ctrls.classList.add("disabled");
+    }
+  }
+
+  async function browseVoiceoverFile() {
+    try {
+      const res = await fetch("/api/browse-file", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: "Select Voice-Over WAV / Audio",
+          initial_dir: state.voiceover ? state.voiceover.path : null,
+        }),
+      });
+      const data = await res.json();
+      if (!data.supported) {
+        $("voFilePicker").click();
+        return;
+      }
+      if (data.file) {
+        state.voiceover = data.file;
+        updateVoiceoverUI();
+        showToast(`Voice-over loaded: ${data.file.name}`);
+      }
+    } catch {
+      $("voFilePicker").click();
+    }
+  }
+
+  async function uploadVoiceoverFile(fileList) {
+    if (!fileList || !fileList.length) return;
+    const formData = new FormData();
+    formData.append("files", fileList[0]);
+    showToast(`Loading voice-over ${fileList[0].name}...`, 1800);
+    try {
+      const res = await fetch("/api/upload/voiceover", {
+        method: "POST",
+        body: formData,
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Voice-over upload failed");
+      if (!data.saved || !data.saved.length) {
+        throw new Error("Unsupported file format. Use WAV, MP3, M4A, FLAC, or AIFF.");
+      }
+      state.voiceover = data.saved[0];
+      updateVoiceoverUI();
+      showToast(`Voice-over loaded: ${state.voiceover.name}`);
+    } catch (err) {
+      showToast(err.message);
     }
   }
 
@@ -353,6 +499,11 @@
       parallel_workers: parseInt($("parallelWorkers").value, 10) || 2,
       output_dir: $("outputDirInput").value.trim() || null,
       overlay: getOverlayPayload(),
+      text_animation: $("textAnimation").value,
+      voiceover_path: state.voiceover ? state.voiceover.path : null,
+      vo_delay_sec: parseFloat($("voDelaySec").value) || 0.0,
+      vo_volume_db: parseFloat($("voVolumeDb").value) || 0.0,
+      vo_duck_db: parseFloat($("voDuckDb").value) || 0.0,
     };
 
     try {
@@ -523,6 +674,45 @@
   bindRange("bottomSpacing", "bottomSpacingVal", "px", true);
   bindRange("bottomMargin", "bottomMarginVal", "%", true);
   bindRange("vignetteStrength", "vignetteVal", "%", true);
+  bindRange("voDelaySec", "voDelayVal", "s", false);
+  bindRange("voVolumeDb", "voVolVal", "dB", false);
+  bindRange("voDuckDb", "voDuckVal", "dB", false);
+
+  $("btnPlayFx").addEventListener("click", playTextFxPreview);
+  $("textAnimation").addEventListener("change", () => {
+    if ($("textAnimation").value === "none") requestPreview();
+    else playTextFxPreview();
+  });
+
+  $("btnBrowseVo").addEventListener("click", browseVoiceoverFile);
+  $("btnUploadVo").addEventListener("click", () => $("voFilePicker").click());
+  $("voFilePicker").addEventListener("change", () => {
+    uploadVoiceoverFile($("voFilePicker").files);
+    $("voFilePicker").value = "";
+  });
+  $("btnClearVo").addEventListener("click", () => {
+    state.voiceover = null;
+    updateVoiceoverUI();
+    showToast("Voice-over removed.");
+  });
+
+  const voDz = $("voDropzone");
+  ["dragenter", "dragover"].forEach((ev) => {
+    voDz.addEventListener(ev, (e) => {
+      e.preventDefault();
+      voDz.classList.add("drag-over");
+    });
+  });
+  ["dragleave", "drop"].forEach((ev) => {
+    voDz.addEventListener(ev, (e) => {
+      e.preventDefault();
+      voDz.classList.remove("drag-over");
+    });
+  });
+  voDz.addEventListener("drop", (e) => {
+    const files = e.dataTransfer?.files;
+    if (files && files.length) uploadVoiceoverFile(files);
+  });
 
   bindHwToggle("btnZoomToggle", "enableZoom", "on-blue", false);
   bindHwToggle("btnSessionToggle", "appendSessionTitle", "on-amber", true);
@@ -536,6 +726,7 @@
   setupDropzone("videoDropzone", "videoFilePicker", "btnUploadVideo", "video");
   setupDropzone("audioDropzone", "audioFilePicker", "btnUploadAudio", "audio");
 
+  updateVoiceoverUI();
   updateMediaUI();
   initDefaults();
 })();

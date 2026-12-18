@@ -160,6 +160,46 @@
             </div>
           </div>
 
+          <!-- BANK 3B: OPTIONAL VOICE-OVER WAV -->
+          <div class="bank">
+            <div class="bank-hdr">
+              <span class="bank-title">VOICE-OVER LAYER (OPTIONAL WAV)</span>
+              <span id="voStatusBadge" class="bank-sub">OFF</span>
+            </div>
+            <div class="hw-row">
+              <div id="voDropzone" class="lcd vo-lcd" title="Drop a WAV/MP3 voice-over file here">
+                <span id="voFileName" class="vo-name empty">NO VOICE-OVER · DROP WAV OR BROWSE</span>
+              </div>
+              <button id="btnBrowseVo" class="hw-btn sm" type="button">BROWSE</button>
+              <button id="btnUploadVo" class="hw-btn sm on-blue" type="button">+ WAV</button>
+              <button id="btnClearVo" class="hw-btn sm on-red hidden" type="button" title="Remove voice-over">&times;</button>
+              <input id="voFilePicker" type="file" accept=".wav,.mp3,.m4a,.flac,.aif,.aiff,.ogg" hidden />
+            </div>
+            <div id="voControlsRow" class="controls-grid-3 vo-controls disabled">
+              <div class="param-box">
+                <div class="param-top">
+                  <span class="param-lbl">DELAY</span>
+                  <span id="voDelayVal" class="lcd-badge">1.5s</span>
+                </div>
+                <input id="voDelaySec" class="hw-fader" type="range" min="0" max="15" step="0.5" value="1.5" />
+              </div>
+              <div class="param-box">
+                <div class="param-top">
+                  <span class="param-lbl">VO VOL</span>
+                  <span id="voVolVal" class="lcd-badge">0dB</span>
+                </div>
+                <input id="voVolumeDb" class="hw-fader" type="range" min="-12" max="12" step="1" value="0" />
+              </div>
+              <div class="param-box">
+                <div class="param-top">
+                  <span class="param-lbl">DUCK MUSIC</span>
+                  <span id="voDuckVal" class="lcd-badge">-8dB</span>
+                </div>
+                <input id="voDuckDb" class="hw-fader" type="range" min="-18" max="0" step="1" value="-8" />
+              </div>
+            </div>
+          </div>
+
           <!-- BANK 4: BEAT-DROP OSCILLOSCOPE -->
           <div class="bank grow-1">
             <div class="bank-hdr">
@@ -259,6 +299,20 @@
               </button>
               <input id="uppercaseText" type="checkbox" checked hidden />
             </div>
+
+            <div class="hw-row compact-row">
+              <select id="textAnimation" class="lcd-select" style="flex:1;" title="Text reveal & motion animation">
+                <option value="none">TEXT FX: STATIC (NO ANIMATION)</option>
+                <option value="fade">TEXT FX: CINEMATIC FADE IN / OUT</option>
+                <option value="fade_up" selected>TEXT FX: FADE + SLIDE UP</option>
+                <option value="slide_split">TEXT FX: SPLIT SLIDE (TOP &darr; / BOT &uarr;)</option>
+                <option value="drop_pop">TEXT FX: BEAT-DROP POP (ON DROP)</option>
+                <option value="float">TEXT FX: FADE + SOFT FLOAT</option>
+              </select>
+              <button id="btnPlayFx" class="hw-btn sm on-amber" type="button" title="Preview text animation in 9:16 monitor">
+                &#9654; TEST FX
+              </button>
+            </div>
           </div>
 
           <!-- BANK 6: BATCH EXPORT & RENDER QUEUE -->
@@ -301,6 +355,8 @@
             <div class="monitor-bezel">
               <div class="phone-frame">
                 <img id="previewImage" alt="Live 9:16 Reel Preview" />
+                <img id="previewTopLayer" class="preview-layer hidden" alt="" />
+                <img id="previewBotLayer" class="preview-layer hidden" alt="" />
                 <div id="previewLoader" class="preview-loader hidden">SYNCING...</div>
               </div>
             </div>

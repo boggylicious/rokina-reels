@@ -16,13 +16,19 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 WIDTH = 1080
 HEIGHT = 1920
 
+_USER_FONTS = Path.home() / "Library" / "Fonts"
+
 FONT_CANDIDATES = {
     "semibold": [
         "/usr/share/fonts/julietaula-montserrat-fonts/Montserrat-SemiBold.otf",
         "/usr/share/fonts/open-sans/OpenSans-Semibold.ttf",
         "/usr/share/fonts/liberation-sans-fonts/LiberationSans-Bold.ttf",
         "/usr/share/fonts/google-droid-sans-fonts/DroidSans-Bold.ttf",
+        str(_USER_FONTS / "Montserrat-SemiBold.ttf"),
+        str(_USER_FONTS / "Montserrat-SemiBold.otf"),
+        "/Library/Fonts/Montserrat-SemiBold.ttf",
         "/Library/Fonts/Montserrat-SemiBold.otf",
+        str(_USER_FONTS / "Montserrat-Bold.ttf"),
         "/Library/Fonts/Montserrat-Bold.otf",
         "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
         "/System/Library/Fonts/HelveticaNeue.ttc",
@@ -31,6 +37,9 @@ FONT_CANDIDATES = {
         "/usr/share/fonts/julietaula-montserrat-fonts/Montserrat-Bold.otf",
         "/usr/share/fonts/open-sans/OpenSans-Bold.ttf",
         "/usr/share/fonts/liberation-sans-fonts/LiberationSans-Bold.ttf",
+        str(_USER_FONTS / "Montserrat-Bold.ttf"),
+        str(_USER_FONTS / "Montserrat-Bold.otf"),
+        "/Library/Fonts/Montserrat-Bold.ttf",
         "/Library/Fonts/Montserrat-Bold.otf",
         "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
         "/System/Library/Fonts/HelveticaNeue.ttc",
@@ -39,6 +48,9 @@ FONT_CANDIDATES = {
         "/usr/share/fonts/julietaula-montserrat-fonts/Montserrat-Medium.otf",
         "/usr/share/fonts/open-sans/OpenSans-Regular.ttf",
         "/usr/share/fonts/liberation-sans-fonts/LiberationSans-Regular.ttf",
+        str(_USER_FONTS / "Montserrat-Medium.ttf"),
+        str(_USER_FONTS / "Montserrat-Medium.otf"),
+        "/Library/Fonts/Montserrat-Medium.ttf",
         "/Library/Fonts/Montserrat-Medium.otf",
         "/System/Library/Fonts/Supplemental/Arial.ttf",
         "/System/Library/Fonts/HelveticaNeue.ttc",
@@ -47,6 +59,9 @@ FONT_CANDIDATES = {
         "/usr/share/fonts/julietaula-montserrat-fonts/Montserrat-Regular.otf",
         "/usr/share/fonts/open-sans/OpenSans-Regular.ttf",
         "/usr/share/fonts/liberation-sans-fonts/LiberationSans-Regular.ttf",
+        str(_USER_FONTS / "Montserrat-Regular.ttf"),
+        str(_USER_FONTS / "Montserrat-Regular.otf"),
+        "/Library/Fonts/Montserrat-Regular.ttf",
         "/Library/Fonts/Montserrat-Regular.otf",
         "/System/Library/Fonts/Supplemental/Arial.ttf",
         "/System/Library/Fonts/HelveticaNeue.ttc",
@@ -218,12 +233,18 @@ def _create_vignette_layer(strength: float) -> Image.Image:
     return Image.fromarray(rgba, mode="RGBA")
 
 
-def render_overlay_image(
+def render_vignette_image(config: OverlayConfig) -> Image.Image:
+    """Render only the 1080x1920 RGBA top/bottom dark gradient vignette."""
+    return _create_vignette_layer(config.vignette_strength)
+
+
+def render_text_layers(
     config: OverlayConfig,
     session_title: Optional[str] = None,
-) -> Image.Image:
-    """Render the complete 1080x1920 RGBA vignette + typography overlay."""
-    canvas = _create_vignette_layer(config.vignette_strength)
+) -> tuple[Image.Image, Image.Image]:
+    """Render separate transparent 1080x1920 RGBA layers for top watermark and bottom CTA."""
+    top_canvas = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
+    bot_canvas = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
 
     # 1. Top Watermark (~12% from top)
     top_str = (config.top_text or "").strip()
@@ -237,7 +258,7 @@ def render_overlay_image(
         start_y = top_y - int(((len(lines) - 1) * line_gap) / 2)
         for i, line in enumerate(lines):
             _draw_tracked_centered(
-                canvas,
+                top_canvas,
                 line,
                 y_center=start_y + i * line_gap,
                 font=top_font,
@@ -264,14 +285,13 @@ def render_overlay_image(
             bottom_str, bot_font, config.bottom_letter_spacing, max_width=860
         )
         line_gap = int(config.bottom_font_size * 1.45)
-        # Shift slightly up if session title is appended underneath
         offset_up = int(config.session_title_font_size * 0.9) if title_str else 0
         start_y = bottom_y - offset_up - int(((len(bot_lines) - 1) * line_gap) / 2)
         last_y = start_y
         for i, line in enumerate(bot_lines):
             cy = start_y + i * line_gap
             _draw_tracked_centered(
-                canvas,
+                bot_canvas,
                 line,
                 y_center=cy,
                 font=bot_font,
@@ -291,7 +311,7 @@ def render_overlay_image(
         base_y = last_y + int(config.bottom_font_size * 1.35)
         for i, line in enumerate(title_lines[:2]):
             _draw_tracked_centered(
-                canvas,
+                bot_canvas,
                 line,
                 y_center=base_y + i * t_gap,
                 font=title_font,
@@ -300,6 +320,18 @@ def render_overlay_image(
                 shadow_alpha=120,
             )
 
+    return top_canvas, bot_canvas
+
+
+def render_overlay_image(
+    config: OverlayConfig,
+    session_title: Optional[str] = None,
+) -> Image.Image:
+    """Render the complete 1080x1920 RGBA vignette + typography overlay."""
+    canvas = render_vignette_image(config)
+    top_layer, bot_layer = render_text_layers(config, session_title=session_title)
+    canvas.alpha_composite(top_layer)
+    canvas.alpha_composite(bot_layer)
     return canvas
 
 
@@ -388,3 +420,43 @@ def render_preview_jpeg(
     buf = io.BytesIO()
     resized.save(buf, format="JPEG", quality=88)
     return buf.getvalue()
+
+
+def render_preview_layers(
+    config: OverlayConfig,
+    video_path: Optional[str | Path] = None,
+    session_title: Optional[str] = None,
+    show_safe_zones: bool = False,
+    preview_width: int = 540,
+) -> dict[str, str]:
+    """Return base64 data URLs for background+vignette JPEG and separate top/bottom text PNGs."""
+    import base64
+
+    if video_path and Path(video_path).exists():
+        bg = extract_video_frame(video_path)
+    else:
+        bg = _create_fallback_background()
+
+    vignette = render_vignette_image(config)
+    bg_comp = Image.alpha_composite(bg, vignette)
+    if show_safe_zones:
+        bg_comp = _draw_safe_zone_guides(bg_comp)
+
+    top_layer, bot_layer = render_text_layers(config, session_title=session_title)
+    preview_height = int(round(preview_width * (HEIGHT / WIDTH)))
+    size = (preview_width, preview_height)
+
+    bg_buf = io.BytesIO()
+    bg_comp.convert("RGB").resize(size, Image.Resampling.LANCZOS).save(bg_buf, format="JPEG", quality=86)
+
+    top_buf = io.BytesIO()
+    top_layer.resize(size, Image.Resampling.LANCZOS).save(top_buf, format="PNG")
+
+    bot_buf = io.BytesIO()
+    bot_layer.resize(size, Image.Resampling.LANCZOS).save(bot_buf, format="PNG")
+
+    return {
+        "bg": "data:image/jpeg;base64," + base64.b64encode(bg_buf.getvalue()).decode("ascii"),
+        "top": "data:image/png;base64," + base64.b64encode(top_buf.getvalue()).decode("ascii"),
+        "bot": "data:image/png;base64," + base64.b64encode(bot_buf.getvalue()).decode("ascii"),
+    }
