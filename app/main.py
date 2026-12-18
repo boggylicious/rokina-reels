@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
-from typing import List, Optional
+from typing import Dict, List, Optional
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
@@ -102,6 +102,7 @@ class BatchRenderRequest(BaseModel):
     vo_delay_sec: float = Field(default=1.5, ge=0.0, le=20.0)
     vo_volume_db: float = Field(default=0.0, ge=-12.0, le=12.0)
     vo_duck_db: float = Field(default=-8.0, ge=-18.0, le=0.0)
+    video_trims: Optional[Dict[str, Dict[str, float]]] = None
 
 
 class OpenFolderRequest(BaseModel):
@@ -362,6 +363,7 @@ def start_render(req: BatchRenderRequest):
         vo_delay_sec=req.vo_delay_sec,
         vo_volume_db=req.vo_volume_db,
         vo_duck_db=req.vo_duck_db,
+        video_trims=req.video_trims,
     )
     return job.to_dict()
 

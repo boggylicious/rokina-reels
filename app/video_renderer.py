@@ -22,12 +22,36 @@ VIDEO_EXTENSIONS = {".mp4", ".mov", ".mkv", ".webm", ".m4v"}
 TEXT_ANIMATIONS = {"none", "fade", "fade_up", "slide_split", "drop_pop", "float"}
 
 
+def _clamp_video_trim(
+    video_duration: float,
+    trim_start: float = 0.0,
+    trim_end: float = 0.0,
+) -> tuple[float, float, float]:
+    """Clamp start/end trim seconds so at least 0.5s of usable video remains."""
+    dur = max(0.0, float(video_duration or 0.0))
+    ts = max(0.0, float(trim_start or 0.0))
+    te = max(0.0, float(trim_end or 0.0))
+    if dur <= 0.5:
+        return 0.0, 0.0, dur
+    max_cut = max(0.0, dur - 0.5)
+    if ts + te > max_cut:
+        if ts > max_cut:
+            ts = max_cut
+            te = 0.0
+        else:
+            te = max(0.0, max_cut - ts)
+    eff = max(0.5, dur - ts - te)
+    return round(ts, 3), round(te, 3), eff
+
+
 def _build_base_video_filtergraph(
     video_duration: float,
     target_duration: float,
     loop_mode: str,
     enable_zoom: bool,
     zoom_end: float = 1.04,
+    trim_start: float = 0.0,
+    trim_end: float = 0.0,
 ) -> tuple[list[str], list[str], str]:
     """
     Build input pre-flags (for input 0), filter_complex parts up to `[vbase]`,
@@ -42,41 +66,72 @@ def _build_base_video_filtergraph(
         f"crop={base_w}:{base_h},setsar=1,fps={fps},format=yuv420p"
     )
 
+    ts, te, eff_dur = _clamp_video_trim(video_duration, trim_start, trim_end)
+    has_trim = ts > 0.0 or te > 0.0
+    trim_prefix = (
+        f"trim=start={ts:.3f}:duration={eff_dur:.3f},setpts=PTS-STARTPTS,"
+        if has_trim else ""
+    )
+
     input_pre_args: list[str] = []
     parts: list[str] = []
 
-    needs_loop = video_duration > 0.1 and video_duration < (target_duration - 0.05)
+    needs_loop = eff_dur > 0.1 and eff_dur < (target_duration - 0.05)
 
-    if not needs_loop:
-        parts.append(
-            f"[0:v]trim=duration={target_duration:.3f},setpts=PTS-STARTPTS,{norm_chain}[vloop]"
-        )
-    elif loop_mode == "crossfade" and video_duration >= 1.5:
-        fade_d = round(min(0.6, video_duration * 0.22), 3)
-        step = max(0.5, video_duration - fade_d)
-        copies = max(2, math.ceil((target_duration + 0.3 - fade_d) / step))
-        if copies > 8:
-            input_pre_args = ["-stream_loop", "-1"]
+    def _direct_loop_parts() -> None:
+        if not has_trim:
+            input_pre_args.extend(["-stream_loop", "-1"])
             parts.append(
                 f"[0:v]trim=duration={target_duration:.3f},setpts=PTS-STARTPTS,{norm_chain}[vloop]"
             )
         else:
+            reps = max(1, math.ceil((target_duration + 0.2) / eff_dur))
+            if reps == 1:
+                parts.append(
+                    f"[0:v]{trim_prefix}trim=duration={target_duration:.3f},setpts=PTS-STARTPTS,{norm_chain}[vloop]"
+                )
+            elif reps <= 12:
+                lbls = "".join(f"[dl{i}]" for i in range(reps))
+                parts.append(f"[0:v]{trim_prefix}{norm_chain},setpts=PTS-STARTPTS,split={reps}{lbls}")
+                parts.append(
+                    f"{lbls}concat=n={reps}:v=1:a=0,"
+                    f"trim=duration={target_duration:.3f},setpts=PTS-STARTPTS[vloop]"
+                )
+            else:
+                eff_frames = max(1, int(round(eff_dur * fps))) + 5
+                parts.append(
+                    f"[0:v]{trim_prefix}{norm_chain},setpts=PTS-STARTPTS,"
+                    f"loop=loop={reps - 1}:size={eff_frames}:start=0,"
+                    f"trim=duration={target_duration:.3f},setpts=PTS-STARTPTS[vloop]"
+                )
+
+    if not needs_loop:
+        parts.append(
+            f"[0:v]{trim_prefix}trim=duration={target_duration:.3f},setpts=PTS-STARTPTS,{norm_chain}[vloop]"
+        )
+    elif loop_mode == "crossfade" and eff_dur >= 1.5:
+        fade_d = round(min(0.6, eff_dur * 0.22), 3)
+        step = max(0.5, eff_dur - fade_d)
+        copies = max(2, math.ceil((target_duration + 0.3 - fade_d) / step))
+        if copies > 8:
+            _direct_loop_parts()
+        else:
             split_labels = "".join(f"[s{i}]" for i in range(copies))
-            parts.append(f"[0:v]{norm_chain},setpts=PTS-STARTPTS,split={copies}{split_labels}")
+            parts.append(f"[0:v]{trim_prefix}{norm_chain},setpts=PTS-STARTPTS,split={copies}{split_labels}")
             prev = "[s0]"
             for i in range(1, copies):
-                offset = round(i * (video_duration - fade_d), 3)
+                offset = round(i * (eff_dur - fade_d), 3)
                 out_lbl = "[vxf]" if i == copies - 1 else f"[x{i}]"
                 parts.append(
                     f"{prev}[s{i}]xfade=transition=fade:duration={fade_d:.3f}:offset={offset:.3f}{out_lbl}"
                 )
                 prev = out_lbl
             parts.append(f"[vxf]trim=duration={target_duration:.3f},setpts=PTS-STARTPTS[vloop]")
-    elif loop_mode == "pingpong" and video_duration >= 0.8:
-        boomerang_dur = video_duration * 2.0
+    elif loop_mode == "pingpong" and eff_dur >= 0.8:
+        boomerang_dur = eff_dur * 2.0
         reps = max(1, math.ceil((target_duration + 0.2) / boomerang_dur))
         if reps <= 6:
-            parts.append(f"[0:v]{norm_chain},setpts=PTS-STARTPTS,split=2[fwd][rev_in]")
+            parts.append(f"[0:v]{trim_prefix}{norm_chain},setpts=PTS-STARTPTS,split=2[fwd][rev_in]")
             parts.append("[rev_in]reverse,setpts=PTS-STARTPTS[rev]")
             parts.append("[fwd][rev]concat=n=2:v=1:a=0,setpts=PTS-STARTPTS[boom]")
             if reps == 1:
@@ -91,15 +146,9 @@ def _build_base_video_filtergraph(
                     f"trim=duration={target_duration:.3f},setpts=PTS-STARTPTS[vloop]"
                 )
         else:
-            input_pre_args = ["-stream_loop", "-1"]
-            parts.append(
-                f"[0:v]trim=duration={target_duration:.3f},setpts=PTS-STARTPTS,{norm_chain}[vloop]"
-            )
+            _direct_loop_parts()
     else:
-        input_pre_args = ["-stream_loop", "-1"]
-        parts.append(
-            f"[0:v]trim=duration={target_duration:.3f},setpts=PTS-STARTPTS,{norm_chain}[vloop]"
-        )
+        _direct_loop_parts()
 
     if enable_zoom:
         zoom_delta = max(0.0, zoom_end - 1.0)
@@ -189,6 +238,8 @@ def render_reel(
     vo_delay_sec: float = 1.5,
     vo_volume_db: float = 0.0,
     vo_duck_db: float = -8.0,
+    trim_start: float = 0.0,
+    trim_end: float = 0.0,
     on_progress: Optional[Callable[[float], None]] = None,
     cancel_event: Optional[threading.Event] = None,
 ) -> Path:
@@ -203,6 +254,8 @@ def render_reel(
         target_duration=duration_sec,
         loop_mode=loop_mode,
         enable_zoom=enable_zoom,
+        trim_start=trim_start,
+        trim_end=trim_end,
     )
 
     temp_files: list[Path] = []

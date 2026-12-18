@@ -810,6 +810,51 @@ input[type="number"] {
   pointer-events: none;
 }
 
+/* PER-VIDEO INLINE TRIM INPUTS */
+.vtrim-grp {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  background: rgba(0, 0, 0, 0.5);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 3px;
+  padding: 0 4px;
+  flex-shrink: 0;
+}
+.vtrim-grp.lit {
+  border-color: #ffae33;
+  background: rgba(255, 174, 51, 0.16);
+}
+.vtrim-lbl {
+  font-size: 8px;
+  font-weight: 800;
+  color: #8495a8;
+}
+.vtrim-grp.lit .vtrim-lbl {
+  color: #ffd06e;
+}
+.vtrim-in {
+  width: 34px;
+  height: 17px;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: #e4ecf5;
+  font-family: "DejaVu Sans Mono", "SF Mono", Menlo, monospace;
+  font-size: 9px;
+  font-weight: 700;
+  text-align: right;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.vtrim-grp.lit .vtrim-in {
+  color: #ffae33;
+}
+.vtrim-unit {
+  font-size: 8px;
+  color: #748496;
+}
+
 .preview-loader {
   position: absolute;
   inset: 0;

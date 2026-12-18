@@ -262,12 +262,32 @@
     } else {
       vList.innerHTML = "";
       state.videos.forEach((v, idx) => {
+        if (typeof v.trim_start !== "number") v.trim_start = 0;
+        if (typeof v.trim_end !== "number") v.trim_end = 0;
         const row = document.createElement("div");
         row.className = "file-row";
         row.innerHTML = `
           <span class="chip-name" title="${v.path}">${v.name}</span>
+          <label class="vtrim-grp ${v.trim_start > 0 ? "lit" : ""}" title="Trim start (seconds)">
+            <span class="vtrim-lbl">IN</span>
+            <input class="vtrim-in" data-field="trim_start" type="number" min="0" step="0.5" value="${v.trim_start}" />
+            <span class="vtrim-unit">s</span>
+          </label>
+          <label class="vtrim-grp ${v.trim_end > 0 ? "lit" : ""}" title="Trim end (seconds)">
+            <span class="vtrim-lbl">OUT</span>
+            <input class="vtrim-in" data-field="trim_end" type="number" min="0" step="0.5" value="${v.trim_end}" />
+            <span class="vtrim-unit">s</span>
+          </label>
           <button class="chip-remove" title="Remove">&times;</button>
         `;
+        row.querySelectorAll(".vtrim-in").forEach((inp) => {
+          inp.addEventListener("change", () => {
+            const val = Math.max(0, parseFloat(inp.value) || 0);
+            v[inp.dataset.field] = val;
+            inp.value = val;
+            inp.closest(".vtrim-grp").classList.toggle("lit", val > 0);
+          });
+        });
         row.querySelector(".chip-remove").addEventListener("click", () => {
           state.videos.splice(idx, 1);
           updateMediaUI();
@@ -487,9 +507,19 @@
   async function startBatchRender() {
     if (!state.videos.length || !state.audios.length) return;
 
+    const videoTrims = {};
+    state.videos.forEach((v) => {
+      const s = Number(v.trim_start || 0);
+      const e = Number(v.trim_end || 0);
+      if (s > 0 || e > 0) {
+        videoTrims[v.path] = { start: s, end: e };
+      }
+    });
+
     const payload = {
       audio_paths: state.audios.map((a) => a.path),
       video_paths: state.videos.map((v) => v.path),
+      video_trims: videoTrims,
       clips_per_audio: parseInt($("clipsPerAudio").value, 10) || 3,
       clip_duration: parseFloat($("clipDuration").value) || 20.0,
       loop_mode: $("loopMode").value,

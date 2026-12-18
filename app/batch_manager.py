@@ -157,6 +157,7 @@ class BatchManager:
         vo_delay_sec: float = 1.5,
         vo_volume_db: float = 0.0,
         vo_duck_db: float = -8.0,
+        video_trims: Optional[Dict[str, Dict[str, float]]] = None,
     ) -> BatchJob:
         output_dir.mkdir(parents=True, exist_ok=True)
         job_id = uuid.uuid4().hex[:10]
@@ -184,6 +185,7 @@ class BatchManager:
                 vo_delay_sec,
                 vo_volume_db,
                 vo_duck_db,
+                video_trims or {},
             ),
             daemon=True,
         )
@@ -209,6 +211,7 @@ class BatchManager:
         vo_delay_sec: float = 1.5,
         vo_volume_db: float = 0.0,
         vo_duck_db: float = -8.0,
+        video_trims: Optional[Dict[str, Dict[str, float]]] = None,
     ) -> None:
         try:
             pool = NonRepeatingVideoPool(video_paths)
@@ -266,6 +269,7 @@ class BatchManager:
                 task_state.status = "rendering"
                 actual_dur = max(1.0, sl.end_sec - sl.start_sec)
                 try:
+                    trim_cfg = (video_trims or {}).get(str(video_p), {})
                     render_reel(
                         video_path=video_p,
                         audio_path=audio_p,
@@ -284,6 +288,8 @@ class BatchManager:
                         vo_delay_sec=vo_delay_sec,
                         vo_volume_db=vo_volume_db,
                         vo_duck_db=vo_duck_db,
+                        trim_start=float(trim_cfg.get("start", 0.0) or 0.0),
+                        trim_end=float(trim_cfg.get("end", 0.0) or 0.0),
                         on_progress=lambda p: setattr(task_state, "progress", p),
                         cancel_event=job.cancel_event,
                     )
