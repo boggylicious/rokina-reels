@@ -8,6 +8,8 @@
     pollTimer: null,
     previewTimer: null,
     previewObjectUrl: null,
+    fxTimers: [],
+    fxRafId: null,
   };
 
   const $ = (id) => document.getElementById(id);
@@ -63,13 +65,33 @@
     state.previewTimer = setTimeout(requestPreview, delay);
   }
 
+  function getTextTiming() {
+    const num = (id) => Math.max(0, parseFloat($(id).value) || 0);
+    return {
+      top_start: num("topTextStartSec"),
+      top_end: num("topTextEndSec"),
+      bot_start: num("bottomTextStartSec"),
+      bot_end: num("bottomTextEndSec"),
+    };
+  }
+
   function clearFxPreviewLayers() {
+    state.fxTimers.forEach((t) => clearTimeout(t));
+    state.fxTimers = [];
+    if (state.fxRafId) {
+      cancelAnimationFrame(state.fxRafId);
+      state.fxRafId = null;
+    }
     const topEl = $("previewTopLayer");
     const botEl = $("previewBotLayer");
+    const tcEl = $("previewTimecode");
     topEl.className = "preview-layer hidden";
     botEl.className = "preview-layer hidden";
+    topEl.style.opacity = "";
+    botEl.style.opacity = "";
     topEl.removeAttribute("src");
     botEl.removeAttribute("src");
+    if (tcEl) tcEl.classList.add("hidden");
   }
 
   async function requestPreview() {
@@ -109,11 +131,17 @@
 
   async function playTextFxPreview() {
     const anim = $("textAnimation").value;
-    if (anim === "none") {
+    const timing = getTextTiming();
+    const hasTiming =
+      timing.top_start > 0 || timing.top_end > 0 || timing.bot_start > 0 || timing.bot_end > 0;
+
+    if (anim === "none" && !hasTiming) {
       await requestPreview();
-      showToast("Static text mode (no animation).");
+      showToast("Static text mode (set FX or IN/OUT seconds to animate).");
       return;
     }
+
+    clearFxPreviewLayers();
     const loader = $("previewLoader");
     loader.classList.remove("hidden");
     const sampleVideo = state.videos.length
@@ -138,31 +166,74 @@
       const bgEl = $("previewImage");
       const topEl = $("previewTopLayer");
       const botEl = $("previewBotLayer");
+      const tcEl = $("previewTimecode");
+      const clipDur = parseFloat($("clipDuration").value) || 20.0;
 
       bgEl.src = layers.bg;
-      topEl.className = "preview-layer";
-      botEl.className = "preview-layer";
       topEl.src = layers.top;
       botEl.src = layers.bot;
+      topEl.className = "preview-layer";
+      botEl.className = "preview-layer";
+      topEl.style.opacity = "0";
+      botEl.style.opacity = "0";
 
-      // Force reflow so CSS keyframe replays cleanly on every click
-      void topEl.offsetWidth;
+      const animClassFor = (isTop) => {
+        if (anim === "none") return "anim-quick-in";
+        if (anim === "fade") return "anim-fade";
+        if (anim === "fade_up") return "anim-fade-up";
+        if (anim === "slide_split") return isTop ? "anim-slide-top" : "anim-slide-bot";
+        if (anim === "drop_pop") return "anim-drop-pop";
+        return "anim-float";
+      };
 
-      if (anim === "fade") {
-        topEl.classList.add("anim-fade");
-        botEl.classList.add("anim-fade");
-      } else if (anim === "fade_up") {
-        topEl.classList.add("anim-fade-up");
-        botEl.classList.add("anim-fade-up");
-      } else if (anim === "slide_split") {
-        topEl.classList.add("anim-slide-top");
-        botEl.classList.add("anim-slide-bot");
-      } else if (anim === "drop_pop") {
-        topEl.classList.add("anim-drop-pop");
-        botEl.classList.add("anim-drop-pop");
-      } else if (anim === "float") {
-        topEl.classList.add("anim-float");
-        botEl.classList.add("anim-float");
+      const scheduleLayer = (el, isTop, startSec, endSec) => {
+        const effStart = startSec > 0 ? startSec : anim === "slide_split" && !isTop ? 0.14 : 0.0;
+        const effEnd = endSec > 0 ? Math.min(clipDur, Math.max(effStart + 0.5, endSec)) : 0;
+
+        const showFn = () => {
+          el.style.opacity = "";
+          el.className = "preview-layer";
+          void el.offsetWidth;
+          el.classList.add(animClassFor(isTop));
+        };
+
+        if (effStart <= 0.01) {
+          showFn();
+        } else {
+          state.fxTimers.push(setTimeout(showFn, effStart * 1000));
+        }
+
+        if (effEnd > 0) {
+          const hideAt = Math.max(effStart + 0.35, effEnd - 0.35);
+          state.fxTimers.push(
+            setTimeout(() => {
+              el.className = "preview-layer anim-fade-out";
+            }, hideAt * 1000)
+          );
+        }
+      };
+
+      scheduleLayer(topEl, true, timing.top_start, timing.top_end);
+      scheduleLayer(botEl, false, timing.bot_start, timing.bot_end);
+
+      // Show live timecode counter when custom time moments are used
+      if (hasTiming && tcEl) {
+        const maxWatch = Math.min(
+          clipDur,
+          Math.max(timing.top_start, timing.top_end, timing.bot_start, timing.bot_end) + 2.0
+        );
+        const startedAt = performance.now();
+        tcEl.classList.remove("hidden");
+        const tick = (now) => {
+          const elapsed = (now - startedAt) / 1000.0;
+          tcEl.textContent = `${Math.min(elapsed, clipDur).toFixed(1)}s / ${clipDur.toFixed(0)}s`;
+          if (elapsed < maxWatch) {
+            state.fxRafId = requestAnimationFrame(tick);
+          } else {
+            state.fxRafId = null;
+          }
+        };
+        state.fxRafId = requestAnimationFrame(tick);
       }
     } catch (err) {
       console.error(err);
@@ -516,6 +587,7 @@
       }
     });
 
+    const textTiming = getTextTiming();
     const payload = {
       audio_paths: state.audios.map((a) => a.path),
       video_paths: state.videos.map((v) => v.path),
@@ -530,6 +602,10 @@
       output_dir: $("outputDirInput").value.trim() || null,
       overlay: getOverlayPayload(),
       text_animation: $("textAnimation").value,
+      top_text_start_sec: textTiming.top_start,
+      top_text_end_sec: textTiming.top_end,
+      bottom_text_start_sec: textTiming.bot_start,
+      bottom_text_end_sec: textTiming.bot_end,
       voiceover_path: state.voiceover ? state.voiceover.path : null,
       vo_delay_sec: parseFloat($("voDelaySec").value) || 0.0,
       vo_volume_db: parseFloat($("voVolumeDb").value) || 0.0,
@@ -752,6 +828,27 @@
   ["topText", "bottomText"].forEach((id) =>
     $(id).addEventListener("input", () => schedulePreview(260))
   );
+
+  [
+    ["topTextStartSec", "topStartGrp"],
+    ["topTextEndSec", "topEndGrp"],
+    ["bottomTextStartSec", "botStartGrp"],
+    ["bottomTextEndSec", "botEndGrp"],
+  ].forEach(([inputId, grpId]) => {
+    const inp = $(inputId);
+    const grp = $(grpId);
+    const syncLit = () => {
+      const val = Math.max(0, parseFloat(inp.value) || 0);
+      grp.classList.toggle("lit", val > 0);
+    };
+    inp.addEventListener("input", syncLit);
+    inp.addEventListener("change", () => {
+      const val = Math.max(0, Math.min(30, parseFloat(inp.value) || 0));
+      inp.value = val;
+      syncLit();
+    });
+    syncLit();
+  });
 
   setupDropzone("videoDropzone", "videoFilePicker", "btnUploadVideo", "video");
   setupDropzone("audioDropzone", "audioFilePicker", "btnUploadAudio", "audio");

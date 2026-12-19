@@ -98,6 +98,10 @@ class BatchRenderRequest(BaseModel):
     output_dir: Optional[str] = None
     overlay: OverlayPayload = Field(default_factory=OverlayPayload)
     text_animation: str = Field(default="none")
+    top_text_start_sec: float = Field(default=0.0, ge=0.0, le=30.0)
+    top_text_end_sec: float = Field(default=0.0, ge=0.0, le=30.0)
+    bottom_text_start_sec: float = Field(default=0.0, ge=0.0, le=30.0)
+    bottom_text_end_sec: float = Field(default=0.0, ge=0.0, le=30.0)
     voiceover_path: Optional[str] = None
     vo_delay_sec: float = Field(default=1.5, ge=0.0, le=20.0)
     vo_volume_db: float = Field(default=0.0, ge=-12.0, le=12.0)
@@ -359,6 +363,10 @@ def start_render(req: BatchRenderRequest):
         fade_out_sec=req.fade_out_sec,
         parallel_workers=req.parallel_workers,
         text_animation=anim,
+        top_text_start_sec=req.top_text_start_sec,
+        top_text_end_sec=req.top_text_end_sec,
+        bottom_text_start_sec=req.bottom_text_start_sec,
+        bottom_text_end_sec=req.bottom_text_end_sec,
         voiceover_path=str(Path(vo_path).expanduser()) if vo_path else None,
         vo_delay_sec=req.vo_delay_sec,
         vo_volume_db=req.vo_volume_db,

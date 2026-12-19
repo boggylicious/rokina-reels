@@ -220,6 +220,93 @@ def _build_audio_filtergraph(
     )
 
 
+def _build_text_layer_filter(
+    input_idx: int,
+    base_label: str,
+    out_label: str,
+    is_top: bool,
+    anim: str,
+    duration_sec: float,
+    drop_offset_sec: float,
+    start_sec: float = 0.0,
+    end_sec: float = 0.0,
+    final_yuv: bool = False,
+) -> list[str]:
+    """Build FFmpeg filter parts for a single timed + animated RGBA text layer."""
+    ts = max(0.0, float(start_sec or 0.0))
+    te = max(0.0, float(end_sec or 0.0))
+    ts = min(ts, max(0.0, duration_sec - 0.3))
+    has_custom_end = te > 0.0
+    eff_end = min(duration_sec, max(ts + 0.4, te)) if has_custom_end else duration_sec
+    span = max(0.4, eff_end - ts)
+
+    tag = "ttop" if is_top else "tbot"
+    fmt_suffix = ",format=yuv420p" if final_yuv else ""
+
+    if anim == "none":
+        in_st = ts
+        in_d = min(0.25, span * 0.25) if ts > 0.0 else 0.0
+        out_d = min(0.25, span * 0.25) if has_custom_end else 0.0
+        out_st = max(in_st + in_d, eff_end - out_d - 0.01)
+        fades = []
+        if in_d > 0.0:
+            fades.append(f"fade=t=in:st={in_st:.3f}:d={in_d:.3f}:alpha=1")
+        if out_d > 0.0:
+            fades.append(f"fade=t=out:st={out_st:.3f}:d={out_d:.3f}:alpha=1")
+        fade_chain = ("," + ",".join(fades)) if fades else ""
+        enable_opt = (
+            f":enable='between(t,{in_st:.3f},{eff_end:.3f})'"
+            if (ts > 0.0 or has_custom_end)
+            else ""
+        )
+        return [
+            f"[{input_idx}:v]format=rgba{fade_chain}[{tag}]",
+            f"[{base_label}][{tag}]overlay=x=0:y=0{enable_opt}:shortest=1{fmt_suffix}[{out_label}]",
+        ]
+
+    if anim == "fade":
+        in_st = ts if ts > 0.0 else 0.25
+        in_d = min(0.95, span * 0.4)
+        y_expr = "0"
+    elif anim == "fade_up":
+        in_st = ts if ts > 0.0 else 0.20
+        in_d = min(0.85, span * 0.4)
+        y_expr = f"46*pow(1-min(1,max(0,(t-{in_st:.3f})/{in_d:.3f})),3)"
+    elif anim == "slide_split":
+        default_st = 0.20 if is_top else 0.35
+        in_st = ts if ts > 0.0 else default_st
+        in_d = min(0.85, span * 0.4)
+        sign = "-46" if is_top else "46"
+        y_expr = f"{sign}*pow(1-min(1,max(0,(t-{in_st:.3f})/{in_d:.3f})),3)"
+    elif anim == "drop_pop":
+        if ts > 0.0:
+            in_st = ts
+        else:
+            in_st = max(0.25, min(max(0.3, eff_end - 1.2), drop_offset_sec - 0.15))
+        in_d = min(0.55, max(0.2, (eff_end - in_st) * 0.35))
+        y_expr = f"56*pow(1-min(1,max(0,(t-{in_st:.3f})/{in_d:.3f})),3)"
+    else:  # float
+        in_st = ts if ts > 0.0 else 0.20
+        in_d = min(0.90, span * 0.4)
+        y_expr = "7*sin(2*PI*t/3.6)"
+
+    rem = max(0.2, eff_end - in_st)
+    out_d = min(0.85, rem * 0.3)
+    out_st = max(in_st + min(in_d, rem * 0.5), eff_end - out_d - 0.03)
+
+    return [
+        (
+            f"[{input_idx}:v]format=rgba,"
+            f"fade=t=in:st={in_st:.3f}:d={in_d:.3f}:alpha=1,"
+            f"fade=t=out:st={out_st:.3f}:d={out_d:.3f}:alpha=1[{tag}]"
+        ),
+        (
+            f"[{base_label}][{tag}]overlay=x=0:y='{y_expr}':"
+            f"enable='between(t,{in_st:.3f},{eff_end:.3f})':shortest=1{fmt_suffix}[{out_label}]"
+        ),
+    ]
+
+
 def render_reel(
     video_path: str | Path,
     audio_path: str | Path,
@@ -234,6 +321,10 @@ def render_reel(
     fade_out_sec: float = 1.5,
     text_animation: str = "none",
     drop_offset_sec: float = 3.0,
+    top_text_start_sec: float = 0.0,
+    top_text_end_sec: float = 0.0,
+    bottom_text_start_sec: float = 0.0,
+    bottom_text_end_sec: float = 0.0,
     voiceover_path: Optional[str | Path] = None,
     vo_delay_sec: float = 1.5,
     vo_volume_db: float = 0.0,
@@ -270,15 +361,17 @@ def render_reel(
         return p
 
     try:
-        out_d = min(0.85, duration_sec * 0.15)
-        out_st = max(0.5, duration_sec - out_d - 0.05)
+        has_text_timing = any(
+            float(v or 0.0) > 0.0
+            for v in (top_text_start_sec, top_text_end_sec, bottom_text_start_sec, bottom_text_end_sec)
+        )
 
-        if anim == "none":
+        if anim == "none" and not has_text_timing:
             ov_png = _save_tmp_png(render_overlay_image(overlay_config, session_title=session_title))
             extra_inputs += ["-i", str(ov_png)]
             parts.append(f"{video_ready}[{next_idx}:v]overlay=0:0:shortest=0,format=yuv420p[vout]")
             next_idx += 1
-        elif anim == "slide_split":
+        else:
             vig_png = _save_tmp_png(render_vignette_image(overlay_config))
             top_img, bot_img = render_text_layers(overlay_config, session_title=session_title)
             top_png = _save_tmp_png(top_img)
@@ -295,60 +388,33 @@ def render_reel(
                 "-loop", "1", "-t", f"{duration_sec:.3f}", "-r", "30", "-i", str(bot_png),
             ]
             parts.append(f"{video_ready}[{vig_idx}:v]overlay=0:0:shortest=0[vvig]")
-            parts.append(
-                f"[{top_idx}:v]format=rgba,"
-                f"fade=t=in:st=0.20:d=0.85:alpha=1,"
-                f"fade=t=out:st={out_st:.3f}:d={out_d:.3f}:alpha=1[ttop]"
+            parts.extend(
+                _build_text_layer_filter(
+                    input_idx=top_idx,
+                    base_label="vvig",
+                    out_label="v1",
+                    is_top=True,
+                    anim=anim,
+                    duration_sec=duration_sec,
+                    drop_offset_sec=drop_offset_sec,
+                    start_sec=top_text_start_sec,
+                    end_sec=top_text_end_sec,
+                    final_yuv=False,
+                )
             )
-            parts.append(
-                f"[{bot_idx}:v]format=rgba,"
-                f"fade=t=in:st=0.35:d=0.85:alpha=1,"
-                f"fade=t=out:st={out_st:.3f}:d={out_d:.3f}:alpha=1[tbot]"
-            )
-            parts.append(
-                "[vvig][ttop]overlay=x=0:"
-                "y='-46*pow(1-min(1,max(0,(t-0.20)/0.85)),3)':shortest=1[v1]"
-            )
-            parts.append(
-                "[v1][tbot]overlay=x=0:"
-                "y='46*pow(1-min(1,max(0,(t-0.35)/0.85)),3)':shortest=1,format=yuv420p[vout]"
-            )
-        else:
-            vig_png = _save_tmp_png(render_vignette_image(overlay_config))
-            top_img, bot_img = render_text_layers(overlay_config, session_title=session_title)
-            top_img.alpha_composite(bot_img)
-            txt_png = _save_tmp_png(top_img)
-
-            vig_idx = next_idx
-            txt_idx = next_idx + 1
-            next_idx += 2
-
-            extra_inputs += [
-                "-i", str(vig_png),
-                "-loop", "1", "-t", f"{duration_sec:.3f}", "-r", "30", "-i", str(txt_png),
-            ]
-            parts.append(f"{video_ready}[{vig_idx}:v]overlay=0:0:shortest=0[vvig]")
-
-            if anim == "fade":
-                in_st, in_d, y_expr = 0.25, 0.95, "0"
-            elif anim == "fade_up":
-                in_st, in_d = 0.20, 0.85
-                y_expr = "46*pow(1-min(1,max(0,(t-0.20)/0.85)),3)"
-            elif anim == "drop_pop":
-                in_st = max(0.25, min(max(0.3, duration_sec - 2.2), drop_offset_sec - 0.15))
-                in_d = 0.55
-                y_expr = f"56*pow(1-min(1,max(0,(t-{in_st:.3f})/0.55)),3)"
-            else:  # float
-                in_st, in_d = 0.20, 0.90
-                y_expr = "7*sin(2*PI*t/3.6)"
-
-            parts.append(
-                f"[{txt_idx}:v]format=rgba,"
-                f"fade=t=in:st={in_st:.3f}:d={in_d:.3f}:alpha=1,"
-                f"fade=t=out:st={out_st:.3f}:d={out_d:.3f}:alpha=1[ttxt]"
-            )
-            parts.append(
-                f"[vvig][ttxt]overlay=x=0:y='{y_expr}':shortest=1,format=yuv420p[vout]"
+            parts.extend(
+                _build_text_layer_filter(
+                    input_idx=bot_idx,
+                    base_label="v1",
+                    out_label="vout",
+                    is_top=False,
+                    anim=anim,
+                    duration_sec=duration_sec,
+                    drop_offset_sec=drop_offset_sec,
+                    start_sec=bottom_text_start_sec,
+                    end_sec=bottom_text_end_sec,
+                    final_yuv=True,
+                )
             )
 
         vo_idx: Optional[int] = None

@@ -225,7 +225,21 @@
             </div>
 
             <div class="param-box">
-              <span class="param-lbl">TOP WATERMARK (~12% FROM TOP)</span>
+              <div class="param-top">
+                <span class="param-lbl">TOP WATERMARK (~12% FROM TOP)</span>
+                <div class="time-pair">
+                  <label class="vtrim-grp" id="topStartGrp" title="Top text appear time in seconds (0 = start)">
+                    <span class="vtrim-lbl">IN</span>
+                    <input id="topTextStartSec" class="vtrim-in" type="number" min="0" max="30" step="0.5" value="0" />
+                    <span class="vtrim-unit">s</span>
+                  </label>
+                  <label class="vtrim-grp" id="topEndGrp" title="Top text hide time in seconds (0 = until end)">
+                    <span class="vtrim-lbl">OUT</span>
+                    <input id="topTextEndSec" class="vtrim-in" type="number" min="0" max="30" step="0.5" value="0" />
+                    <span class="vtrim-unit">s</span>
+                  </label>
+                </div>
+              </div>
               <input id="topText" class="lcd-input" type="text" value="ROKINA MUSIC" />
             </div>
 
@@ -254,7 +268,21 @@
             </div>
 
             <div class="param-box">
-              <span class="param-lbl">BOTTOM CTA (~22% FROM BOTTOM)</span>
+              <div class="param-top">
+                <span class="param-lbl">BOTTOM CTA (~22% FROM BOTTOM)</span>
+                <div class="time-pair">
+                  <label class="vtrim-grp" id="botStartGrp" title="Bottom text appear time in seconds (0 = start)">
+                    <span class="vtrim-lbl">IN</span>
+                    <input id="bottomTextStartSec" class="vtrim-in" type="number" min="0" max="30" step="0.5" value="0" />
+                    <span class="vtrim-unit">s</span>
+                  </label>
+                  <label class="vtrim-grp" id="botEndGrp" title="Bottom text hide time in seconds (0 = until end)">
+                    <span class="vtrim-lbl">OUT</span>
+                    <input id="bottomTextEndSec" class="vtrim-in" type="number" min="0" max="30" step="0.5" value="0" />
+                    <span class="vtrim-unit">s</span>
+                  </label>
+                </div>
+              </div>
               <input id="bottomText" class="lcd-input" type="text" value="FULL 1H MIX ON YOUTUBE" />
             </div>
 
@@ -357,6 +385,7 @@
                 <img id="previewImage" alt="Live 9:16 Reel Preview" />
                 <img id="previewTopLayer" class="preview-layer hidden" alt="" />
                 <img id="previewBotLayer" class="preview-layer hidden" alt="" />
+                <div id="previewTimecode" class="preview-timecode hidden">0.0s / 20.0s</div>
                 <div id="previewLoader" class="preview-loader hidden">SYNCING...</div>
               </div>
             </div>
