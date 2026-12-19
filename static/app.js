@@ -466,6 +466,7 @@
         const row = document.createElement("div");
         row.className = "file-row";
         row.innerHTML = `
+          ${idx > 0 ? `<button class="chip-action" data-move="up" title="Move clip earlier in merge order">&uarr;</button>` : ""}
           <span class="chip-name" title="${v.path}">${v.name}</span>
           <label class="vtrim-grp ${v.trim_start > 0 ? "lit" : ""}" title="Trim start (seconds)">
             <span class="vtrim-lbl">IN</span>
@@ -479,6 +480,16 @@
           </label>
           <button class="chip-remove" title="Remove">&times;</button>
         `;
+        const upBtn = row.querySelector('[data-move="up"]');
+        if (upBtn) {
+          upBtn.addEventListener("click", () => {
+            const tmp = state.videos[idx - 1];
+            state.videos[idx - 1] = state.videos[idx];
+            state.videos[idx] = tmp;
+            updateMediaUI();
+            schedulePreview(50);
+          });
+        }
         row.querySelectorAll(".vtrim-in").forEach((inp) => {
           inp.addEventListener("change", () => {
             const val = Math.max(0, parseFloat(inp.value) || 0);
@@ -523,10 +534,17 @@
     const ready = vCount > 0 && aCount > 0 && !state.activeJobId;
     $("btnStartRender").disabled = !ready;
 
+    const isMerge = $("mergeVideos").checked && vCount >= 2;
     if (!state.activeJobId) {
       if (vCount === 0 || aCount === 0) {
         $("batchSummaryShort").textContent = "WAITING FOR MEDIA";
         setOled("READY // 9:16 VERTICAL REELS ENGINE", "LOAD BACKGROUND CLIPS & AUDIO MIXES TO BEGIN BATCH GENERATION");
+      } else if (isMerge) {
+        $("batchSummaryShort").textContent = `${totalReels} REELS · MERGE ${vCount} CLIPS (${dur}–30S)`;
+        setOled(
+          `ARMED // ${totalReels} MERGED REELS (${vCount} CLIPS STITCHED)`,
+          `${aCount} AUDIO × ${clipsPer} DROPS · AUTO ${dur}S–30S · H.264 CRF18 + AAC 320K`
+        );
       } else {
         $("batchSummaryShort").textContent = `${totalReels} REELS · ${dur}S EACH`;
         setOled(
@@ -720,6 +738,7 @@
       audio_paths: state.audios.map((a) => a.path),
       video_paths: state.videos.map((v) => v.path),
       video_trims: videoTrims,
+      merge_videos: $("mergeVideos").checked,
       clips_per_audio: parseInt($("clipsPerAudio").value, 10) || 3,
       clip_duration: parseFloat($("clipDuration").value) || 20.0,
       loop_mode: $("loopMode").value,
@@ -951,6 +970,8 @@
   });
 
   bindHwToggle("btnZoomToggle", "enableZoom", "on-blue", false);
+  bindHwToggle("btnMergeToggle", "mergeVideos", "on-amber", false);
+  $("btnMergeToggle").addEventListener("click", () => updateMediaUI());
   bindHwToggle("btnSessionToggle", "appendSessionTitle", "on-amber", true);
   bindHwToggle("btnUpperToggle", "uppercaseText", "on-blue", true);
   bindHwToggle("btnSafeZonesToggle", "showSafeZones", "on-amber", true);

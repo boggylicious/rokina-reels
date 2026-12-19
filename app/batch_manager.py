@@ -14,7 +14,7 @@ from typing import Dict, List, Optional
 
 from app.audio_analyzer import analyze_audio_drops, format_timestamp
 from app.overlay_renderer import ExtraTextConfig, OverlayConfig
-from app.video_renderer import render_reel
+from app.video_renderer import compute_merged_target_duration, render_reel
 
 
 def sanitize_stem(name: str) -> str:
@@ -163,6 +163,7 @@ class BatchManager:
         vo_volume_db: float = 0.0,
         vo_duck_db: float = -8.0,
         video_trims: Optional[Dict[str, Dict[str, float]]] = None,
+        merge_videos: bool = False,
     ) -> BatchJob:
         output_dir.mkdir(parents=True, exist_ok=True)
         job_id = uuid.uuid4().hex[:10]
@@ -196,6 +197,7 @@ class BatchManager:
                 vo_volume_db,
                 vo_duck_db,
                 video_trims or {},
+                bool(merge_videos),
             ),
             daemon=True,
         )
@@ -227,8 +229,32 @@ class BatchManager:
         vo_volume_db: float = 0.0,
         vo_duck_db: float = -8.0,
         video_trims: Optional[Dict[str, Dict[str, float]]] = None,
+        merge_videos: bool = False,
     ) -> None:
         try:
+            use_merge = bool(merge_videos) and len(video_paths) >= 2
+            effective_clip_dur = clip_duration
+            merged_label = ""
+            merged_trims_list: List[tuple[float, float]] = []
+
+            if use_merge:
+                _, effective_clip_dur = compute_merged_target_duration(
+                    video_paths=video_paths,
+                    video_trims=video_trims,
+                    base_duration=clip_duration,
+                    max_duration=30.0,
+                    loop_mode=loop_mode,
+                )
+                merged_trims_list = [
+                    (
+                        float((video_trims or {}).get(str(vp), {}).get("start", 0.0) or 0.0),
+                        float((video_trims or {}).get(str(vp), {}).get("end", 0.0) or 0.0),
+                    )
+                    for vp in video_paths
+                ]
+                names = [Path(vp).name for vp in video_paths]
+                merged_label = " + ".join(names[:2]) + (f" (+{len(names) - 2})" if len(names) > 2 else "")
+
             pool = NonRepeatingVideoPool(video_paths)
             planned_args = []
 
@@ -244,18 +270,18 @@ class BatchManager:
                 analysis = analyze_audio_drops(
                     audio_p,
                     num_clips=clips_per_audio,
-                    clip_duration=clip_duration,
+                    clip_duration=effective_clip_dur,
                 )
                 safe_base = sanitize_stem(a_name)
 
                 for s in analysis.slices:
-                    video_p = pool.next_video()
+                    video_p = video_paths[0] if use_merge else pool.next_video()
                     out_name = f"{safe_base}_Reel_{s.index:02d}.mp4"
                     out_path = output_dir / out_name
                     task_state = ClipTaskState(
                         id=f"{safe_base}_{s.index:02d}",
                         audio_name=a_name,
-                        video_name=Path(video_p).name,
+                        video_name=merged_label if use_merge else Path(video_p).name,
                         output_name=out_name,
                         output_path=str(out_path),
                         start_sec=s.start_sec,
@@ -310,6 +336,8 @@ class BatchManager:
                         vo_duck_db=vo_duck_db,
                         trim_start=float(trim_cfg.get("start", 0.0) or 0.0),
                         trim_end=float(trim_cfg.get("end", 0.0) or 0.0),
+                        video_paths=video_paths if use_merge else None,
+                        video_trims_list=merged_trims_list if use_merge else None,
                         on_progress=lambda p: setattr(task_state, "progress", p),
                         cancel_event=job.cancel_event,
                     )

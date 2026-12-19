@@ -166,6 +166,172 @@ def _build_base_video_filtergraph(
     return input_pre_args, parts, video_ready
 
 
+def compute_merged_target_duration(
+    video_paths: list[str | Path],
+    video_trims: Optional[dict[str, dict[str, float]]] = None,
+    base_duration: float = 20.0,
+    max_duration: float = 30.0,
+    loop_mode: str = "crossfade",
+) -> tuple[float, float]:
+    """
+    Compute (combined_stitched_duration, effective_reel_duration) for merged clips.
+    - If combined < base_duration (e.g. 20s): keep base_duration (stitched sequence loops to fill).
+    - If combined > base_duration: auto-extend up to max_duration (30s).
+    """
+    eff_durs: list[float] = []
+    trims = video_trims or {}
+    for vp in video_paths:
+        raw_dur = probe_media_duration(vp)
+        tcfg = trims.get(str(vp), {})
+        _, _, eff = _clamp_video_trim(
+            raw_dur,
+            float(tcfg.get("start", 0.0) or 0.0),
+            float(tcfg.get("end", 0.0) or 0.0),
+        )
+        eff_durs.append(max(0.5, eff))
+
+    if not eff_durs:
+        return base_duration, base_duration
+
+    use_xfade = loop_mode == "crossfade" and len(eff_durs) > 1 and all(d >= 1.5 for d in eff_durs)
+    if use_xfade:
+        total = eff_durs[0]
+        for i in range(1, len(eff_durs)):
+            fade_d = round(min(0.5, min(eff_durs[i - 1], eff_durs[i]) * 0.22), 3)
+            total += eff_durs[i] - fade_d
+        combined = max(0.5, round(total, 3))
+    else:
+        combined = max(0.5, round(sum(eff_durs), 3))
+
+    if combined <= base_duration:
+        target = float(base_duration)
+    else:
+        target = round(min(float(max_duration), combined), 2)
+    return combined, target
+
+
+def _build_merged_video_filtergraph(
+    video_durations: list[float],
+    trims_list: list[tuple[float, float]],
+    target_duration: float,
+    loop_mode: str,
+    enable_zoom: bool,
+    zoom_end: float = 1.04,
+) -> tuple[list[str], list[str], str]:
+    """
+    Stitch 2+ video inputs [0:v]..[N-1:v] in order, then loop/multiply if shorter than
+    target_duration (or trim if longer), and apply optional 1.0->1.04 slow zoom.
+    """
+    fps = 30
+    total_frames = max(1, int(round(target_duration * fps)))
+    base_w, base_h = (1140, 2026) if enable_zoom else (1080, 1920)
+    norm_chain = (
+        f"scale={base_w}:{base_h}:force_original_aspect_ratio=increase,"
+        f"crop={base_w}:{base_h},setsar=1,fps={fps},format=yuv420p"
+    )
+
+    parts: list[str] = []
+    eff_durs: list[float] = []
+    for idx, (raw_dur, (t_s, t_e)) in enumerate(zip(video_durations, trims_list)):
+        ts, te, eff = _clamp_video_trim(raw_dur, t_s, t_e)
+        eff_durs.append(max(0.5, eff))
+        has_trim = ts > 0.0 or te > 0.0
+        trim_prefix = f"trim=start={ts:.3f}:duration={eff:.3f},setpts=PTS-STARTPTS," if has_trim else ""
+        parts.append(f"[{idx}:v]{trim_prefix}{norm_chain},setpts=PTS-STARTPTS[vn{idx}]")
+
+    # 1. Stitch clips in sequence into [vunit]
+    n = len(eff_durs)
+    use_xfade = loop_mode == "crossfade" and n > 1 and all(d >= 1.5 for d in eff_durs)
+    if use_xfade:
+        prev = "[vn0]"
+        acc_dur = eff_durs[0]
+        for i in range(1, n):
+            fade_d = round(min(0.5, min(eff_durs[i - 1], eff_durs[i]) * 0.22), 3)
+            offset = round(max(0.1, acc_dur - fade_d), 3)
+            out_lbl = "[vunit]" if i == n - 1 else f"[vx{i}]"
+            parts.append(
+                f"{prev}[vn{i}]xfade=transition=fade:duration={fade_d:.3f}:offset={offset:.3f}{out_lbl}"
+            )
+            acc_dur = offset + eff_durs[i]
+            prev = out_lbl
+        unit_dur = max(0.5, acc_dur)
+    else:
+        lbls = "".join(f"[vn{i}]" for i in range(n))
+        parts.append(f"{lbls}concat=n={n}:v=1:a=0,setpts=PTS-STARTPTS[vunit]")
+        unit_dur = max(0.5, sum(eff_durs))
+
+    # 2. Multiply/loop [vunit] if shorter than target_duration, else trim cleanly
+    needs_loop = unit_dur < (target_duration - 0.05)
+    if not needs_loop:
+        parts.append(f"[vunit]trim=duration={target_duration:.3f},setpts=PTS-STARTPTS[vloop]")
+    elif loop_mode == "crossfade" and unit_dur >= 1.5:
+        fade_d = round(min(0.6, unit_dur * 0.20), 3)
+        step = max(0.5, unit_dur - fade_d)
+        copies = max(2, math.ceil((target_duration + 0.3 - fade_d) / step))
+        if copies <= 8:
+            split_lbls = "".join(f"[ms{i}]" for i in range(copies))
+            parts.append(f"[vunit]split={copies}{split_lbls}")
+            prev = "[ms0]"
+            for i in range(1, copies):
+                offset = round(i * (unit_dur - fade_d), 3)
+                out_lbl = "[mvxf]" if i == copies - 1 else f"[mx{i}]"
+                parts.append(
+                    f"{prev}[ms{i}]xfade=transition=fade:duration={fade_d:.3f}:offset={offset:.3f}{out_lbl}"
+                )
+                prev = out_lbl
+            parts.append(f"[mvxf]trim=duration={target_duration:.3f},setpts=PTS-STARTPTS[vloop]")
+        else:
+            reps = max(2, math.ceil((target_duration + 0.2) / unit_dur))
+            unit_frames = max(1, int(round(unit_dur * fps))) + 5
+            parts.append(
+                f"[vunit]loop=loop={reps - 1}:size={unit_frames}:start=0,"
+                f"trim=duration={target_duration:.3f},setpts=PTS-STARTPTS[vloop]"
+            )
+    elif loop_mode == "pingpong" and unit_dur >= 0.8:
+        boomerang_dur = unit_dur * 2.0
+        reps = max(1, math.ceil((target_duration + 0.2) / boomerang_dur))
+        parts.append("[vunit]split=2[mfwd][mrev_in]")
+        parts.append("[mrev_in]reverse,setpts=PTS-STARTPTS[mrev]")
+        parts.append("[mfwd][mrev]concat=n=2:v=1:a=0,setpts=PTS-STARTPTS[mboom]")
+        if reps == 1:
+            parts.append(f"[mboom]trim=duration={target_duration:.3f},setpts=PTS-STARTPTS[vloop]")
+        else:
+            split_lbls = "".join(f"[mb{i}]" for i in range(reps))
+            parts.append(f"[mboom]split={reps}{split_lbls}")
+            parts.append(
+                f"{split_lbls}concat=n={reps}:v=1:a=0,"
+                f"trim=duration={target_duration:.3f},setpts=PTS-STARTPTS[vloop]"
+            )
+    else:
+        reps = max(2, math.ceil((target_duration + 0.2) / unit_dur))
+        if reps <= 10:
+            split_lbls = "".join(f"[md{i}]" for i in range(reps))
+            parts.append(f"[vunit]split={reps}{split_lbls}")
+            parts.append(
+                f"{split_lbls}concat=n={reps}:v=1:a=0,"
+                f"trim=duration={target_duration:.3f},setpts=PTS-STARTPTS[vloop]"
+            )
+        else:
+            unit_frames = max(1, int(round(unit_dur * fps))) + 5
+            parts.append(
+                f"[vunit]loop=loop={reps - 1}:size={unit_frames}:start=0,"
+                f"trim=duration={target_duration:.3f},setpts=PTS-STARTPTS[vloop]"
+            )
+
+    if enable_zoom:
+        zoom_delta = max(0.0, zoom_end - 1.0)
+        parts.append(
+            f"[vloop]zoompan=z='1+{zoom_delta:.4f}*min(1,on/{total_frames})':"
+            f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
+            f"d=1:s=1080x1920:fps={fps},setpts=PTS-STARTPTS[vzoom]"
+        )
+        video_ready = "[vzoom]"
+    else:
+        video_ready = "[vloop]"
+
+    return [], parts, video_ready
+
+
 def _build_audio_filtergraph(
     duration_sec: float,
     fade_in_sec: float,
@@ -175,6 +341,7 @@ def _build_audio_filtergraph(
     vo_delay_sec: float,
     vo_volume_db: float,
     vo_duck_db: float,
+    music_input_idx: int = 1,
 ) -> str:
     """Build audio filtergraph with optional voice-over track and sidechain music ducking."""
     fi = min(fade_in_sec, duration_sec * 0.3)
@@ -182,7 +349,7 @@ def _build_audio_filtergraph(
     fo_start = max(0.0, duration_sec - fo)
 
     if vo_input_idx is None:
-        return f"[1:a]afade=t=in:st=0:d={fi:.3f},afade=t=out:st={fo_start:.3f}:d={fo:.3f}[aout]"
+        return f"[{music_input_idx}:a]afade=t=in:st=0:d={fi:.3f},afade=t=out:st={fo_start:.3f}:d={fo:.3f}[aout]"
 
     delay_sec = max(0.0, min(max(0.0, duration_sec - 0.5), vo_delay_sec))
     max_vo_dur = max(0.2, duration_sec - delay_sec)
@@ -192,7 +359,7 @@ def _build_audio_filtergraph(
     delay_ms = int(round(delay_sec * 1000))
 
     music_fc = (
-        f"[1:a]aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,"
+        f"[{music_input_idx}:a]aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,"
         f"afade=t=in:st=0:d={fi:.3f},afade=t=out:st={fo_start:.3f}:d={fo:.3f}[amusic]"
     )
     vo_chain = (
@@ -335,6 +502,8 @@ def render_reel(
     vo_duck_db: float = -8.0,
     trim_start: float = 0.0,
     trim_end: float = 0.0,
+    video_paths: Optional[list[str | Path]] = None,
+    video_trims_list: Optional[list[tuple[float, float]]] = None,
     on_progress: Optional[Callable[[float], None]] = None,
     cancel_event: Optional[threading.Event] = None,
 ) -> Path:
@@ -343,19 +512,39 @@ def render_reel(
     out.parent.mkdir(parents=True, exist_ok=True)
 
     anim = text_animation if text_animation in TEXT_ANIMATIONS else "none"
-    video_dur = probe_media_duration(video_path)
-    pre_args, parts, video_ready = _build_base_video_filtergraph(
-        video_duration=video_dur,
-        target_duration=duration_sec,
-        loop_mode=loop_mode,
-        enable_zoom=enable_zoom,
-        trim_start=trim_start,
-        trim_end=trim_end,
-    )
+    v_list = [Path(p) for p in video_paths] if video_paths and len(video_paths) > 1 else [Path(video_path)]
+    is_merged = len(v_list) > 1
+
+    if is_merged:
+        v_durs = [probe_media_duration(p) for p in v_list]
+        t_list = video_trims_list if video_trims_list and len(video_trims_list) == len(v_list) else [(0.0, 0.0)] * len(v_list)
+        pre_args, parts, video_ready = _build_merged_video_filtergraph(
+            video_durations=v_durs,
+            trims_list=t_list,
+            target_duration=duration_sec,
+            loop_mode=loop_mode,
+            enable_zoom=enable_zoom,
+        )
+        video_inputs: list[str] = []
+        for p in v_list:
+            video_inputs += ["-i", str(p)]
+        music_idx = len(v_list)
+    else:
+        video_dur = probe_media_duration(v_list[0])
+        pre_args, parts, video_ready = _build_base_video_filtergraph(
+            video_duration=video_dur,
+            target_duration=duration_sec,
+            loop_mode=loop_mode,
+            enable_zoom=enable_zoom,
+            trim_start=trim_start,
+            trim_end=trim_end,
+        )
+        video_inputs = [*pre_args, "-i", str(v_list[0])]
+        music_idx = 1
 
     temp_files: list[Path] = []
     extra_inputs: list[str] = []
-    next_idx = 2
+    next_idx = music_idx + 1
 
     def _save_tmp_png(img) -> Path:
         with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tf:
@@ -473,6 +662,7 @@ def render_reel(
             vo_delay_sec=vo_delay_sec,
             vo_volume_db=vo_volume_db,
             vo_duck_db=vo_duck_db,
+            music_input_idx=music_idx,
         )
         full_fc = ";".join(parts) + ";" + audio_fc
 
@@ -483,8 +673,7 @@ def render_reel(
             "-loglevel", "error",
             "-progress", "pipe:1",
             "-nostats",
-            *pre_args,
-            "-i", str(video_path),
+            *video_inputs,
             "-ss", f"{start_sec:.3f}",
             "-t", f"{duration_sec:.3f}",
             "-i", str(audio_path),

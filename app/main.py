@@ -126,6 +126,7 @@ class BatchRenderRequest(BaseModel):
     vo_volume_db: float = Field(default=0.0, ge=-12.0, le=12.0)
     vo_duck_db: float = Field(default=-8.0, ge=-18.0, le=0.0)
     video_trims: Optional[Dict[str, Dict[str, float]]] = None
+    merge_videos: bool = False
 
 
 class OpenFolderRequest(BaseModel):
@@ -394,6 +395,7 @@ def start_render(req: BatchRenderRequest):
         vo_volume_db=req.vo_volume_db,
         vo_duck_db=req.vo_duck_db,
         video_trims=req.video_trims,
+        merge_videos=req.merge_videos,
     )
     return job.to_dict()
 
