@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 from app.audio_analyzer import analyze_audio_drops, format_timestamp
-from app.overlay_renderer import OverlayConfig
+from app.overlay_renderer import ExtraTextConfig, OverlayConfig
 from app.video_renderer import render_reel
 
 
@@ -157,6 +157,7 @@ class BatchManager:
         top_text_end_sec: float = 0.0,
         bottom_text_start_sec: float = 0.0,
         bottom_text_end_sec: float = 0.0,
+        extra_texts: Optional[List[ExtraTextConfig]] = None,
         voiceover_path: Optional[str] = None,
         vo_delay_sec: float = 1.5,
         vo_volume_db: float = 0.0,
@@ -189,6 +190,7 @@ class BatchManager:
                 top_text_end_sec,
                 bottom_text_start_sec,
                 bottom_text_end_sec,
+                extra_texts or [],
                 voiceover_path,
                 vo_delay_sec,
                 vo_volume_db,
@@ -219,6 +221,7 @@ class BatchManager:
         top_text_end_sec: float = 0.0,
         bottom_text_start_sec: float = 0.0,
         bottom_text_end_sec: float = 0.0,
+        extra_texts: Optional[List[ExtraTextConfig]] = None,
         voiceover_path: Optional[str] = None,
         vo_delay_sec: float = 1.5,
         vo_volume_db: float = 0.0,
@@ -300,6 +303,7 @@ class BatchManager:
                         top_text_end_sec=top_text_end_sec,
                         bottom_text_start_sec=bottom_text_start_sec,
                         bottom_text_end_sec=bottom_text_end_sec,
+                        extra_texts=extra_texts,
                         voiceover_path=voiceover_path,
                         vo_delay_sec=vo_delay_sec,
                         vo_volume_db=vo_volume_db,

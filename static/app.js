@@ -3,6 +3,7 @@
     videos: [], // [{ name, path, size_mb }]
     audios: [], // [{ name, path, size_mb }]
     voiceover: null, // { name, path, size_mb } | null
+    extraTexts: [], // [{ id, text, start_sec, end_sec, y_pct, font_size, letter_spacing }]
     previewVideoIndex: 0,
     activeJobId: null,
     pollTimer: null,
@@ -75,6 +76,113 @@
     };
   }
 
+  function getExtraTextsPayload() {
+    return state.extraTexts.map((item) => ({
+      text: item.text || "",
+      start_sec: Math.max(0, Number(item.start_sec) || 0),
+      end_sec: Math.max(0, Number(item.end_sec) || 0),
+      y_pct: Math.max(8, Math.min(90, Number(item.y_pct) || 50)),
+      font_size: Math.max(16, Math.min(96, parseInt(item.font_size, 10) || 40)),
+      letter_spacing: Math.max(0, Math.min(32, parseInt(item.letter_spacing, 10) || 8)),
+    }));
+  }
+
+  function renderExtraTextsUI() {
+    const wrap = $("extraTextsWrap");
+    const list = $("extraTextsList");
+    if (!state.extraTexts.length) {
+      wrap.classList.add("hidden");
+      list.innerHTML = "";
+      return;
+    }
+    wrap.classList.remove("hidden");
+    list.innerHTML = "";
+
+    state.extraTexts.forEach((item, idx) => {
+      const row = document.createElement("div");
+      row.className = "extra-text-row";
+      row.innerHTML = `
+        <div class="extra-text-top">
+          <input class="extra-text-input" type="text" placeholder="Extra text #${idx + 1} (e.g. OUT NOW ON YOUTUBE)" value="${(item.text || "").replace(/"/g, "&quot;")}" />
+          <button class="chip-remove" title="Remove text">&times;</button>
+        </div>
+        <div class="extra-text-meta">
+          <label class="vtrim-grp ${item.start_sec > 0 ? "lit" : ""}" title="Appear at second (0 = start)">
+            <span class="vtrim-lbl">IN</span>
+            <input class="vtrim-in" data-field="start_sec" type="number" min="0" max="30" step="0.5" value="${item.start_sec}" />
+            <span class="vtrim-unit">s</span>
+          </label>
+          <label class="vtrim-grp ${item.end_sec > 0 ? "lit" : ""}" title="Hide at second (0 = end of clip)">
+            <span class="vtrim-lbl">OUT</span>
+            <input class="vtrim-in" data-field="end_sec" type="number" min="0" max="30" step="0.5" value="${item.end_sec}" />
+            <span class="vtrim-unit">s</span>
+          </label>
+          <label class="vtrim-grp" title="Vertical position from top (10% = top, 50% = center, 80% = low)">
+            <span class="vtrim-lbl">POS</span>
+            <input class="vtrim-in" data-field="y_pct" type="number" min="10" max="88" step="2" value="${item.y_pct}" />
+            <span class="vtrim-unit">%</span>
+          </label>
+          <label class="vtrim-grp" title="Font size in pixels">
+            <span class="vtrim-lbl">SZ</span>
+            <input class="vtrim-in" data-field="font_size" type="number" min="18" max="84" step="2" value="${item.font_size}" />
+            <span class="vtrim-unit">px</span>
+          </label>
+        </div>
+      `;
+
+      const txtInp = row.querySelector(".extra-text-input");
+      txtInp.addEventListener("input", () => {
+        item.text = txtInp.value;
+        schedulePreview(260);
+      });
+
+      row.querySelectorAll(".vtrim-in").forEach((inp) => {
+        const field = inp.dataset.field;
+        const syncField = () => {
+          const val = Math.max(0, parseFloat(inp.value) || 0);
+          item[field] = val;
+          if (field === "start_sec" || field === "end_sec") {
+            inp.closest(".vtrim-grp").classList.toggle("lit", val > 0);
+          } else {
+            schedulePreview(240);
+          }
+        };
+        inp.addEventListener("input", syncField);
+        inp.addEventListener("change", () => {
+          syncField();
+          inp.value = item[field];
+        });
+      });
+
+      row.querySelector(".chip-remove").addEventListener("click", () => {
+        state.extraTexts.splice(idx, 1);
+        renderExtraTextsUI();
+        schedulePreview(60);
+      });
+
+      list.appendChild(row);
+    });
+  }
+
+  function addExtraTextCue() {
+    const idx = state.extraTexts.length;
+    const defaultStart = idx === 0 ? 3 : Math.min(25, 3 + idx * 4);
+    const defaultEnd = Math.min(30, defaultStart + 4);
+    const defaultY = [50, 36, 64, 44, 58][idx % 5];
+    state.extraTexts.push({
+      id: Date.now() + Math.random(),
+      text: "",
+      start_sec: defaultStart,
+      end_sec: defaultEnd,
+      y_pct: defaultY,
+      font_size: 40,
+      letter_spacing: 8,
+    });
+    renderExtraTextsUI();
+    const inputs = $("extraTextsList").querySelectorAll(".extra-text-input");
+    if (inputs.length) inputs[inputs.length - 1].focus();
+  }
+
   function clearFxPreviewLayers() {
     state.fxTimers.forEach((t) => clearTimeout(t));
     state.fxTimers = [];
@@ -84,6 +192,7 @@
     }
     const topEl = $("previewTopLayer");
     const botEl = $("previewBotLayer");
+    const extraWrap = $("previewExtraLayers");
     const tcEl = $("previewTimecode");
     topEl.className = "preview-layer hidden";
     botEl.className = "preview-layer hidden";
@@ -91,6 +200,7 @@
     botEl.style.opacity = "";
     topEl.removeAttribute("src");
     botEl.removeAttribute("src");
+    if (extraWrap) extraWrap.innerHTML = "";
     if (tcEl) tcEl.classList.add("hidden");
   }
 
@@ -112,6 +222,7 @@
           video_path: sampleVideo ? sampleVideo.path : null,
           session_title: sampleAudio,
           show_safe_zones: $("showSafeZones").checked,
+          extra_texts: getExtraTextsPayload(),
         }),
       });
       if (!res.ok) throw new Error("Preview failed");
@@ -132,12 +243,17 @@
   async function playTextFxPreview() {
     const anim = $("textAnimation").value;
     const timing = getTextTiming();
+    const activeExtras = getExtraTextsPayload().filter((e) => (e.text || "").trim());
     const hasTiming =
-      timing.top_start > 0 || timing.top_end > 0 || timing.bot_start > 0 || timing.bot_end > 0;
+      activeExtras.length > 0 ||
+      timing.top_start > 0 ||
+      timing.top_end > 0 ||
+      timing.bot_start > 0 ||
+      timing.bot_end > 0;
 
     if (anim === "none" && !hasTiming) {
       await requestPreview();
-      showToast("Static text mode (set FX or IN/OUT seconds to animate).");
+      showToast("Static text mode (set FX, IN/OUT seconds, or add extra texts).");
       return;
     }
 
@@ -158,6 +274,7 @@
           video_path: sampleVideo ? sampleVideo.path : null,
           session_title: sampleAudio,
           show_safe_zones: $("showSafeZones").checked,
+          extra_texts: activeExtras,
         }),
       });
       if (!res.ok) throw new Error("Animation preview failed");
@@ -166,6 +283,7 @@
       const bgEl = $("previewImage");
       const topEl = $("previewTopLayer");
       const botEl = $("previewBotLayer");
+      const extraWrap = $("previewExtraLayers");
       const tcEl = $("previewTimecode");
       const clipDur = parseFloat($("clipDuration").value) || 20.0;
 
@@ -176,6 +294,7 @@
       botEl.className = "preview-layer";
       topEl.style.opacity = "0";
       botEl.style.opacity = "0";
+      if (extraWrap) extraWrap.innerHTML = "";
 
       const animClassFor = (isTop) => {
         if (anim === "none") return "anim-quick-in";
@@ -216,12 +335,21 @@
       scheduleLayer(topEl, true, timing.top_start, timing.top_end);
       scheduleLayer(botEl, false, timing.bot_start, timing.bot_end);
 
-      // Show live timecode counter when custom time moments are used
+      const allTimes = [timing.top_start, timing.top_end, timing.bot_start, timing.bot_end];
+      (layers.extras || []).forEach((ex) => {
+        const imgEl = document.createElement("img");
+        imgEl.className = "preview-layer";
+        imgEl.style.opacity = "0";
+        imgEl.src = ex.img;
+        imgEl.alt = "";
+        extraWrap.appendChild(imgEl);
+        scheduleLayer(imgEl, false, ex.start_sec, ex.end_sec);
+        allTimes.push(ex.start_sec, ex.end_sec);
+      });
+
+      // Show live timecode counter when custom time moments or extra texts are used
       if (hasTiming && tcEl) {
-        const maxWatch = Math.min(
-          clipDur,
-          Math.max(timing.top_start, timing.top_end, timing.bot_start, timing.bot_end) + 2.0
-        );
+        const maxWatch = Math.min(clipDur, Math.max(...allTimes, 2.0) + 2.0);
         const startedAt = performance.now();
         tcEl.classList.remove("hidden");
         const tick = (now) => {
@@ -606,6 +734,7 @@
       top_text_end_sec: textTiming.top_end,
       bottom_text_start_sec: textTiming.bot_start,
       bottom_text_end_sec: textTiming.bot_end,
+      extra_texts: getExtraTextsPayload().filter((e) => (e.text || "").trim()),
       voiceover_path: state.voiceover ? state.voiceover.path : null,
       vo_delay_sec: parseFloat($("voDelaySec").value) || 0.0,
       vo_volume_db: parseFloat($("voVolumeDb").value) || 0.0,
@@ -784,6 +913,7 @@
   bindRange("voVolumeDb", "voVolVal", "dB", false);
   bindRange("voDuckDb", "voDuckVal", "dB", false);
 
+  $("btnAddExtraText").addEventListener("click", addExtraTextCue);
   $("btnPlayFx").addEventListener("click", playTextFxPreview);
   $("textAnimation").addEventListener("change", () => {
     if ($("textAnimation").value === "none") requestPreview();

@@ -11,8 +11,10 @@ from typing import Callable, Optional
 
 from app.audio_analyzer import probe_media_duration
 from app.overlay_renderer import (
+    ExtraTextConfig,
     OverlayConfig,
     render_overlay_image,
+    render_single_text_layer,
     render_text_layers,
     render_vignette_image,
 )
@@ -231,6 +233,7 @@ def _build_text_layer_filter(
     start_sec: float = 0.0,
     end_sec: float = 0.0,
     final_yuv: bool = False,
+    tag: Optional[str] = None,
 ) -> list[str]:
     """Build FFmpeg filter parts for a single timed + animated RGBA text layer."""
     ts = max(0.0, float(start_sec or 0.0))
@@ -240,7 +243,7 @@ def _build_text_layer_filter(
     eff_end = min(duration_sec, max(ts + 0.4, te)) if has_custom_end else duration_sec
     span = max(0.4, eff_end - ts)
 
-    tag = "ttop" if is_top else "tbot"
+    tag = tag or ("ttop" if is_top else "tbot")
     fmt_suffix = ",format=yuv420p" if final_yuv else ""
 
     if anim == "none":
@@ -325,6 +328,7 @@ def render_reel(
     top_text_end_sec: float = 0.0,
     bottom_text_start_sec: float = 0.0,
     bottom_text_end_sec: float = 0.0,
+    extra_texts: Optional[list[ExtraTextConfig]] = None,
     voiceover_path: Optional[str | Path] = None,
     vo_delay_sec: float = 1.5,
     vo_volume_db: float = 0.0,
@@ -361,7 +365,8 @@ def render_reel(
         return p
 
     try:
-        has_text_timing = any(
+        active_extras = [ex for ex in (extra_texts or []) if (ex.text or "").strip()]
+        has_text_timing = bool(active_extras) or any(
             float(v or 0.0) > 0.0
             for v in (top_text_start_sec, top_text_end_sec, bottom_text_start_sec, bottom_text_end_sec)
         )
@@ -400,22 +405,53 @@ def render_reel(
                     start_sec=top_text_start_sec,
                     end_sec=top_text_end_sec,
                     final_yuv=False,
+                    tag="ttop",
                 )
             )
+            bot_out = "vout" if not active_extras else "v2"
             parts.extend(
                 _build_text_layer_filter(
                     input_idx=bot_idx,
                     base_label="v1",
-                    out_label="vout",
+                    out_label=bot_out,
                     is_top=False,
                     anim=anim,
                     duration_sec=duration_sec,
                     drop_offset_sec=drop_offset_sec,
                     start_sec=bottom_text_start_sec,
                     end_sec=bottom_text_end_sec,
-                    final_yuv=True,
+                    final_yuv=(not active_extras),
+                    tag="tbot",
                 )
             )
+
+            cur_base = bot_out
+            for idx_ex, ex in enumerate(active_extras):
+                ex_img = render_single_text_layer(ex, uppercase=overlay_config.uppercase)
+                ex_png = _save_tmp_png(ex_img)
+                ex_idx = next_idx
+                next_idx += 1
+                extra_inputs += [
+                    "-loop", "1", "-t", f"{duration_sec:.3f}", "-r", "30", "-i", str(ex_png)
+                ]
+                is_last = idx_ex == len(active_extras) - 1
+                next_base = "vout" if is_last else f"vex{idx_ex}"
+                parts.extend(
+                    _build_text_layer_filter(
+                        input_idx=ex_idx,
+                        base_label=cur_base,
+                        out_label=next_base,
+                        is_top=False,
+                        anim=anim,
+                        duration_sec=duration_sec,
+                        drop_offset_sec=drop_offset_sec,
+                        start_sec=ex.start_sec,
+                        end_sec=ex.end_sec,
+                        final_yuv=is_last,
+                        tag=f"tex{idx_ex}",
+                    )
+                )
+                cur_base = next_base
 
         vo_idx: Optional[int] = None
         vo_dur = 0.0

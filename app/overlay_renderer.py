@@ -70,6 +70,16 @@ FONT_CANDIDATES = {
 
 
 @dataclass
+class ExtraTextConfig:
+    text: str = ""
+    start_sec: float = 0.0
+    end_sec: float = 0.0
+    y_pct: float = 50.0  # % from top (10..88)
+    font_size: int = 42
+    letter_spacing: int = 8
+
+
+@dataclass
 class OverlayConfig:
     top_text: str = "ROKINA MUSIC"
     top_font_size: int = 38
@@ -323,15 +333,52 @@ def render_text_layers(
     return top_canvas, bot_canvas
 
 
+def render_single_text_layer(
+    item: ExtraTextConfig,
+    uppercase: bool = True,
+) -> Image.Image:
+    """Render a single transparent 1080x1920 RGBA layer for an extra timed text cue."""
+    canvas = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
+    txt = (item.text or "").strip()
+    if not txt:
+        return canvas
+    if uppercase:
+        txt = txt.upper()
+
+    font = _load_font("bold", max(16, min(96, int(item.font_size))))
+    spacing = max(0, min(32, int(item.letter_spacing)))
+    y_pct = max(8.0, min(90.0, float(item.y_pct)))
+    center_y = int(HEIGHT * (y_pct / 100.0))
+
+    lines = _wrap_tracked_text(txt, font, spacing, max_width=880)
+    line_gap = int(item.font_size * 1.42)
+    start_y = center_y - int(((len(lines) - 1) * line_gap) / 2)
+    for i, line in enumerate(lines):
+        _draw_tracked_centered(
+            canvas,
+            line,
+            y_center=start_y + i * line_gap,
+            font=font,
+            letter_spacing=spacing,
+            fill=(255, 255, 255, 248),
+            shadow_alpha=155,
+        )
+    return canvas
+
+
 def render_overlay_image(
     config: OverlayConfig,
     session_title: Optional[str] = None,
+    extra_texts: Optional[list[ExtraTextConfig]] = None,
 ) -> Image.Image:
     """Render the complete 1080x1920 RGBA vignette + typography overlay."""
     canvas = render_vignette_image(config)
     top_layer, bot_layer = render_text_layers(config, session_title=session_title)
     canvas.alpha_composite(top_layer)
     canvas.alpha_composite(bot_layer)
+    for item in extra_texts or []:
+        if (item.text or "").strip():
+            canvas.alpha_composite(render_single_text_layer(item, uppercase=config.uppercase))
     return canvas
 
 
@@ -403,6 +450,7 @@ def render_preview_jpeg(
     session_title: Optional[str] = None,
     show_safe_zones: bool = False,
     preview_width: int = 540,
+    extra_texts: Optional[list[ExtraTextConfig]] = None,
 ) -> bytes:
     """Render a WYSIWYG live preview JPEG (scaled down to preview_width for fast UI updates)."""
     if video_path and Path(video_path).exists():
@@ -410,7 +458,7 @@ def render_preview_jpeg(
     else:
         bg = _create_fallback_background()
 
-    overlay = render_overlay_image(config, session_title=session_title)
+    overlay = render_overlay_image(config, session_title=session_title, extra_texts=extra_texts)
     composed = Image.alpha_composite(bg, overlay)
     if show_safe_zones:
         composed = _draw_safe_zone_guides(composed)
@@ -428,8 +476,9 @@ def render_preview_layers(
     session_title: Optional[str] = None,
     show_safe_zones: bool = False,
     preview_width: int = 540,
-) -> dict[str, str]:
-    """Return base64 data URLs for background+vignette JPEG and separate top/bottom text PNGs."""
+    extra_texts: Optional[list[ExtraTextConfig]] = None,
+) -> dict:
+    """Return base64 data URLs for background+vignette JPEG and separate top/bottom/extra text PNGs."""
     import base64
 
     if video_path and Path(video_path).exists():
@@ -455,8 +504,24 @@ def render_preview_layers(
     bot_buf = io.BytesIO()
     bot_layer.resize(size, Image.Resampling.LANCZOS).save(bot_buf, format="PNG")
 
+    extras_out = []
+    for item in extra_texts or []:
+        if not (item.text or "").strip():
+            continue
+        ex_img = render_single_text_layer(item, uppercase=config.uppercase)
+        ex_buf = io.BytesIO()
+        ex_img.resize(size, Image.Resampling.LANCZOS).save(ex_buf, format="PNG")
+        extras_out.append(
+            {
+                "img": "data:image/png;base64," + base64.b64encode(ex_buf.getvalue()).decode("ascii"),
+                "start_sec": float(item.start_sec or 0.0),
+                "end_sec": float(item.end_sec or 0.0),
+            }
+        )
+
     return {
         "bg": "data:image/jpeg;base64," + base64.b64encode(bg_buf.getvalue()).decode("ascii"),
         "top": "data:image/png;base64," + base64.b64encode(top_buf.getvalue()).decode("ascii"),
         "bot": "data:image/png;base64," + base64.b64encode(bot_buf.getvalue()).decode("ascii"),
+        "extras": extras_out,
     }

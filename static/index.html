@@ -337,9 +337,17 @@
                 <option value="drop_pop">TEXT FX: BEAT-DROP POP (ON DROP)</option>
                 <option value="float">TEXT FX: FADE + SOFT FLOAT</option>
               </select>
-              <button id="btnPlayFx" class="hw-btn sm on-amber" type="button" title="Preview text animation in 9:16 monitor">
+              <button id="btnAddExtraText" class="hw-btn sm on-blue" type="button" title="Add another timed text cue">
+                + ADD TEXT
+              </button>
+              <button id="btnPlayFx" class="hw-btn sm on-amber" type="button" title="Preview text animations & timing in 9:16 monitor">
                 &#9654; TEST FX
               </button>
+            </div>
+
+            <!-- EXTRA TIMED TEXT CUES -->
+            <div id="extraTextsWrap" class="lcd extra-texts-lcd hidden">
+              <div id="extraTextsList" class="extra-texts-list"></div>
             </div>
           </div>
 
@@ -385,6 +393,7 @@
                 <img id="previewImage" alt="Live 9:16 Reel Preview" />
                 <img id="previewTopLayer" class="preview-layer hidden" alt="" />
                 <img id="previewBotLayer" class="preview-layer hidden" alt="" />
+                <div id="previewExtraLayers" class="preview-extra-layers"></div>
                 <div id="previewTimecode" class="preview-timecode hidden">0.0s / 20.0s</div>
                 <div id="previewLoader" class="preview-loader hidden">SYNCING...</div>
               </div>

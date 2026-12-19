@@ -16,7 +16,12 @@ from pydantic import BaseModel, Field
 
 from app.audio_analyzer import AUDIO_EXTENSIONS, analyze_audio_drops
 from app.batch_manager import BatchManager
-from app.overlay_renderer import OverlayConfig, render_preview_jpeg, render_preview_layers
+from app.overlay_renderer import (
+    ExtraTextConfig,
+    OverlayConfig,
+    render_preview_jpeg,
+    render_preview_layers,
+)
 from app.video_renderer import TEXT_ANIMATIONS, VIDEO_EXTENSIONS
 
 
@@ -72,11 +77,24 @@ class OverlayPayload(BaseModel):
         return OverlayConfig(**self.model_dump())
 
 
+class ExtraTextPayload(BaseModel):
+    text: str = ""
+    start_sec: float = Field(default=0.0, ge=0.0, le=30.0)
+    end_sec: float = Field(default=0.0, ge=0.0, le=30.0)
+    y_pct: float = Field(default=50.0, ge=8.0, le=90.0)
+    font_size: int = Field(default=40, ge=16, le=96)
+    letter_spacing: int = Field(default=8, ge=0, le=32)
+
+    def to_config(self) -> ExtraTextConfig:
+        return ExtraTextConfig(**self.model_dump())
+
+
 class PreviewRequest(BaseModel):
     overlay: OverlayPayload
     video_path: Optional[str] = None
     session_title: Optional[str] = None
     show_safe_zones: bool = False
+    extra_texts: List[ExtraTextPayload] = Field(default_factory=list)
 
 
 class AnalyzeAudioRequest(BaseModel):
@@ -102,6 +120,7 @@ class BatchRenderRequest(BaseModel):
     top_text_end_sec: float = Field(default=0.0, ge=0.0, le=30.0)
     bottom_text_start_sec: float = Field(default=0.0, ge=0.0, le=30.0)
     bottom_text_end_sec: float = Field(default=0.0, ge=0.0, le=30.0)
+    extra_texts: List[ExtraTextPayload] = Field(default_factory=list)
     voiceover_path: Optional[str] = None
     vo_delay_sec: float = Field(default=1.5, ge=0.0, le=20.0)
     vo_volume_db: float = Field(default=0.0, ge=-12.0, le=12.0)
@@ -317,6 +336,7 @@ def generate_preview(req: PreviewRequest):
             session_title=req.session_title,
             show_safe_zones=req.show_safe_zones,
             preview_width=540,
+            extra_texts=[ex.to_config() for ex in req.extra_texts],
         )
         return Response(content=jpeg_bytes, media_type="image/jpeg")
     except Exception as exc:
@@ -332,6 +352,7 @@ def generate_preview_layers(req: PreviewRequest):
             session_title=req.session_title,
             show_safe_zones=req.show_safe_zones,
             preview_width=540,
+            extra_texts=[ex.to_config() for ex in req.extra_texts],
         )
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))
@@ -367,6 +388,7 @@ def start_render(req: BatchRenderRequest):
         top_text_end_sec=req.top_text_end_sec,
         bottom_text_start_sec=req.bottom_text_start_sec,
         bottom_text_end_sec=req.bottom_text_end_sec,
+        extra_texts=[ex.to_config() for ex in req.extra_texts],
         voiceover_path=str(Path(vo_path).expanduser()) if vo_path else None,
         vo_delay_sec=req.vo_delay_sec,
         vo_volume_db=req.vo_volume_db,
