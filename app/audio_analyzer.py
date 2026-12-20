@@ -182,72 +182,92 @@ def analyze_audio_drops(
     post_rms = window_mean(np.minimum(starts + lead_frames, num_frames - 1), drop_win_frames)
     drop_jump = np.maximum(0.0, post_rms - pre_rms)
 
-    # Normalize metrics robustly using 95th percentile
-    p95_rms = float(np.percentile(rms, 95)) or float(np.max(rms)) or 1.0
-    norm_clip_rms = np.clip(clip_rms / p95_rms, 0.0, 1.25)
+    # Normalize metrics smoothly without a hard flat ceiling (prevents argmax clustering at start on mastered tracks)
+    max_clip_rms = float(np.max(clip_rms)) or 1.0
+    p95_rms = float(np.percentile(rms, 95)) or max_clip_rms
+    norm_clip_rms = clip_rms / max_clip_rms
 
-    p95_jump = float(np.percentile(drop_jump, 95))
-    if p95_jump > 1e-5:
-        norm_drop_jump = np.clip(drop_jump / p95_jump, 0.0, 1.25)
+    max_jump = float(np.max(drop_jump))
+    if max_jump > 1e-5:
+        norm_drop_jump = drop_jump / max_jump
     else:
         norm_drop_jump = np.zeros_like(norm_clip_rms)
 
-    # Penalize very quiet intros/outros when track has room
-    scores = 0.62 * norm_clip_rms + 0.38 * norm_drop_jump
+    scores = 0.60 * norm_clip_rms + 0.40 * norm_drop_jump
 
-    # Mask out quiet leading intro & trailing outro if track is long enough
-    margin_frames = 0
-    if duration > clip_duration * (num_clips + 1):
-        # Skip first 4% and last 5% of track (capped at 45s) to avoid slow intros/outros
-        intro_skip = min(45.0, duration * 0.04)
-        outro_skip = min(45.0, duration * 0.05)
+    # Determine usable body of the track (skip quiet intro & outro when track has room)
+    usable_start = 0
+    usable_end = max_start_frame
+    if duration > clip_duration * (num_clips + 0.5):
+        intro_skip = min(45.0, max(6.0, duration * 0.06))
+        outro_skip = min(45.0, max(6.0, duration * 0.06))
         intro_f = int(intro_skip / HOP_SEC)
         outro_f = int((duration - outro_skip - clip_duration) / HOP_SEC)
-        if intro_f < outro_f:
+        if intro_f < outro_f and (outro_f - intro_f) >= clip_frames * max(1, num_clips - 1):
+            usable_start = intro_f
+            usable_end = outro_f
             scores[:intro_f] *= 0.25
             scores[outro_f + 1 :] *= 0.25
-            margin_frames = intro_f
 
-    # Also down-weight regions where post-drop energy is below 30% of p95
+    # Down-weight quiet sections where post-drop energy is below 30% of p95
     quiet_mask = post_rms < (0.30 * p95_rms)
     scores[quiet_mask] *= 0.2
 
-    # Greedy non-overlapping peak selection
-    # Prefer a small breathing gap between clips if track is long enough
-    min_gap_frames = int(round(3.0 / HOP_SEC)) if duration > (clip_duration + 4.0) * num_clips else 0
     selected_frames: List[tuple[int, float]] = []
-    working_scores = scores.copy()
     max_raw_score = float(np.max(scores)) or 1.0
+    usable_span = usable_end - usable_start + 1
 
-    for _ in range(num_clips):
-        best_idx = int(np.argmax(working_scores))
-        best_val = float(working_scores[best_idx])
-        if best_val <= -1.0:
-            break
-        selected_frames.append((best_idx, min(1.0, best_val / max_raw_score)))
-
-        # Mask overlapping window [best_idx - clip_frames - gap, best_idx + clip_frames + gap]
-        block = clip_frames + min_gap_frames
-        lo = max(0, best_idx - block + 1)
-        hi = min(len(working_scores), best_idx + block)
-        working_scores[lo:hi] = -10.0
-
-    # If gap was slightly too strict to fit requested clips, try again with 0 gap
-    if len(selected_frames) < num_clips and min_gap_frames > 0:
+    # Stratified Zone Selection: spread Reels across distinct parts of the song/mix
+    # (e.g. for 3 Reels: First Third, Middle Third, Final Third — picking the best beat drop inside each zone!)
+    if num_clips >= 2 and usable_span >= clip_frames * num_clips:
+        zone_edges = np.linspace(usable_start, usable_end + 1, num_clips + 1, dtype=int)
+        used_mask = np.zeros(len(scores), dtype=bool)
+        for z in range(num_clips):
+            z_lo = int(zone_edges[z])
+            z_hi = max(z_lo + 1, int(zone_edges[z + 1]))
+            zone_scores = scores[z_lo:z_hi].copy()
+            # Prevent any overlap with already-picked clips from adjacent zones
+            zone_scores[used_mask[z_lo:z_hi]] = -10.0
+            rel_best = int(np.argmax(zone_scores))
+            best_val = float(zone_scores[rel_best])
+            if best_val <= -1.0:
+                continue
+            best_idx = z_lo + rel_best
+            selected_frames.append((best_idx, min(1.0, best_val / max_raw_score)))
+            lo = max(0, best_idx - clip_frames + 1)
+            hi = min(len(used_mask), best_idx + clip_frames)
+            used_mask[lo:hi] = True
+    else:
+        # Single clip or very short track: greedy non-overlapping peak selection
+        min_gap_frames = int(round(3.0 / HOP_SEC)) if duration > (clip_duration + 4.0) * num_clips else 0
         working_scores = scores.copy()
-        for f_idx, _ in selected_frames:
-            lo = max(0, f_idx - clip_frames + 1)
-            hi = min(len(working_scores), f_idx + clip_frames)
-            working_scores[lo:hi] = -10.0
-        while len(selected_frames) < num_clips:
+        for _ in range(num_clips):
             best_idx = int(np.argmax(working_scores))
             best_val = float(working_scores[best_idx])
             if best_val <= -1.0:
                 break
             selected_frames.append((best_idx, min(1.0, best_val / max_raw_score)))
-            lo = max(0, best_idx - clip_frames + 1)
-            hi = min(len(working_scores), best_idx + clip_frames)
+            block = clip_frames + min_gap_frames
+            lo = max(0, best_idx - block + 1)
+            hi = min(len(working_scores), best_idx + block)
             working_scores[lo:hi] = -10.0
+
+        # If gap was slightly too strict to fit requested clips, relax to 0 gap
+        if len(selected_frames) < num_clips and min_gap_frames > 0:
+            working_scores = scores.copy()
+            for f_idx, _ in selected_frames:
+                lo = max(0, f_idx - clip_frames + 1)
+                hi = min(len(working_scores), f_idx + clip_frames)
+                working_scores[lo:hi] = -10.0
+            while len(selected_frames) < num_clips:
+                best_idx = int(np.argmax(working_scores))
+                best_val = float(working_scores[best_idx])
+                if best_val <= -1.0:
+                    break
+                selected_frames.append((best_idx, min(1.0, best_val / max_raw_score)))
+                lo = max(0, best_idx - clip_frames + 1)
+                hi = min(len(working_scores), best_idx + clip_frames)
+                working_scores[lo:hi] = -10.0
 
     # Sort chronologically for clean sequential Reel numbering
     selected_frames.sort(key=lambda item: item[0])
